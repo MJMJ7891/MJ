@@ -1209,7 +1209,7 @@ local function newESP()
         BackgroundTransparency=1,
         Visible=false,
         Font=Enum.Font.Gotham,
-        TextSize=10,
+        TextSize=8,
         TextColor3=Color3.fromRGB(255,210,80),
         TextStrokeTransparency=0.2,
         Size=UDim2.fromOffset(120,12),
@@ -1284,58 +1284,30 @@ local function getSkeletonPoints(ch)
 end
 
 local function getScreenBoundingBox(ch)
-    local minX, minY = math.huge, math.huge
-    local maxX, maxY = -math.huge, -math.huge
-    local found = false
-    local coreParts = {
-        "Head", "HumanoidRootPart", "UpperTorso", "LowerTorso", "Torso",
-        "Left Arm", "Right Arm", "Left Leg", "Right Leg",
-        "LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg",
-        "LeftLowerArm", "RightLowerArm", "LeftLowerLeg", "RightLowerLeg",
-        "LeftHand", "RightHand", "LeftFoot", "RightFoot"
-    }
-    for _, partName in ipairs(coreParts) do
-        local part = ch:FindFirstChild(partName)
-        if part and part:IsA("BasePart") then
-            local size = part.Size
-            local radius = math.max(size.X, size.Y, size.Z) / 2
-            local points = {
-                part.Position + Vector3.new(0, radius, 0),
-                part.Position - Vector3.new(0, radius, 0),
-                part.Position - Vector3.new(radius, 0, 0),
-                part.Position + Vector3.new(radius, 0, 0)
-            }
-            for _, pos in ipairs(points) do
-                local sp, on = cam:WorldToViewportPoint(pos)
-                if on and sp.Z > 0 and math.abs(sp.X) < 5000 and math.abs(sp.Y) < 5000 then
-                    minX = math.min(minX, sp.X)
-                    maxX = math.max(maxX, sp.X)
-                    minY = math.min(minY, sp.Y)
-                    maxY = math.max(maxY, sp.Y)
-                    found = true
-                end
-            end
+    local head = ch:FindFirstChild("Head")
+    local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
+    if not (head and root) then return nil end
+
+    local topPos = head.Position + Vector3.new(0, 0.5, 0)
+    local botPos = root.Position - Vector3.new(0, 2.5, 0)
+    
+    local spTop, onTop = cam:WorldToViewportPoint(topPos)
+    local spBot, onBot = cam:WorldToViewportPoint(botPos)
+    
+    if onTop and onBot and spTop.Z > 0 and spBot.Z > 0 then
+        local minY = math.min(spTop.Y, spBot.Y)
+        local maxY = math.max(spTop.Y, spBot.Y)
+        local height = maxY - minY
+        local width = height * 0.65
+        local cx = (spTop.X + spBot.X) / 2
+        
+        local minX = cx - width / 2
+        local maxX = cx + width / 2
+        
+        if math.abs(minX) < 5000 and math.abs(minY) < 5000 then
+            return minX, minY, maxX, maxY
         end
     end
-    if found then return minX, minY, maxX, maxY end
-    local r = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if not r then
-        for _, part in ipairs(ch:GetChildren()) do
-            if part:IsA("BasePart") then r = part; break end
-        end
-    end
-    if not r then return nil end
-    local base = r.Position
-    for _, off in ipairs({ Vector3.new(1.8, 3.2, 0), Vector3.new(-1.8, 3.2, 0),
-                           Vector3.new(1.8, -3.2, 0), Vector3.new(-1.8, -3.2, 0) }) do
-        local sp, on = cam:WorldToViewportPoint(base + off)
-        if on and sp.Z > 0 then
-            minX = math.min(minX, sp.X); maxX = math.max(maxX, sp.X)
-            minY = math.min(minY, sp.Y); maxY = math.max(maxY, sp.Y)
-            found = true
-        end
-    end
-    if found then return minX, minY, maxX, maxY end
     return nil
 end
 
@@ -1673,7 +1645,7 @@ local AIM = nil
 
 local recoilAcc = 0
 
-local NPC_REFRESH = 1.0
+local NPC_REFRESH = 2.0
 
 local NPC_LIMIT = 150
 
@@ -1706,7 +1678,7 @@ local function refreshNPC()
     NPCs = tmp
 end
 
-local ITEM_SCAN_INTERVAL = 4
+local ITEM_SCAN_INTERVAL = 5
 local ITEM_MAX_DIST = 400
 local ITEM_LIMIT = 100
 local itemCache = {}
@@ -1834,7 +1806,7 @@ local function drawItemESP()
     end
 end
 
-local ESP_HZ = 20
+local ESP_HZ = 15
 local heavyDt = 1 / ESP_HZ
 local heavyAccum = 0
 local espList = {}
@@ -1956,8 +1928,11 @@ local function updateUnit(it, camPos)
     if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
     if nameOn then
         local dist = math.floor((r.Position - camPos).Magnitude)
-        local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
-        if e._txt ~= txt then e.name.Text = txt; e._txt = txt end
+        if e._lastDist ~= dist or e._lastBoss ~= isBoss then
+            e._lastDist, e._lastBoss = dist, isBoss
+            local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
+            e.name.Text = txt
+        end
         local ncol = isBoss and BOSS_NAME_COLOR or WHITE
         if e._ncol ~= ncol then e.name.TextColor3 = ncol; e._ncol = ncol end
 
@@ -1968,10 +1943,10 @@ local function updateUnit(it, camPos)
             if hon and hp.Z > 0 then nameX = hp.X end
         end
 
-        local tsz = math.clamp(math.floor(height * 0.28), 8, 13)
+        local tsz = math.clamp(math.floor(height * 0.14), 6, 8)
         if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
 
-        e.name.Position = UDim2.fromOffset(nameX, drawY - 2)
+        e.name.Position = UDim2.fromOffset(nameX, drawY - 1)
     end
     if hpOn and hum then
         local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
@@ -1996,7 +1971,7 @@ local function updateUnit(it, camPos)
         if e._wep ~= show then e.weaponLbl.Text = show; e._wep = show end
         local ww = math.clamp(width, 40, 140)
         e.weaponLbl.Size = UDim2.fromOffset(ww, 12)
-        e.weaponLbl.Position = UDim2.fromOffset(cx - ww / 2, maxY + 2)
+        e.weaponLbl.Position = UDim2.fromOffset(cx - ww / 2, maxY + 1)
     elseif e.weaponLbl.Visible then
         e.weaponLbl.Visible = false
         e._wep = nil
