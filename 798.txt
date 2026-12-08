@@ -76,6 +76,8 @@ CFG["npc".."Weapon"]   = true
 CFG["npc".."Boss"]     = true
 CFG["npc".."BossOnly"] = false
 CFG["npc".."BossAim"]  = true
+
+-- 寂寞自瞄 (原sa)
 CFG["saOn"]        = false
 CFG["saHead"]      = true
 CFG["saTeam"]      = true
@@ -85,11 +87,18 @@ CFG["saTracer"]    = true
 CFG["saNPC"]       = false
 CFG["saFov"]       = 130
 CFG["saChance"]    = 100
-CFG["saDamage"]     = false
-CFG["saDamageVal"]  = 35
-CFG["saDamageRate"] = 5
-CFG["saDmgRange"]   = true
-CFG["saDmgJitter"]  = true
+
+-- 子弹追踪 (新trace)
+CFG["traceOn"]        = false
+CFG["traceHead"]      = true
+CFG["traceTeam"]      = true
+CFG["traceWall"]      = true
+CFG["traceShowFov"]   = false
+CFG["traceTracer"]    = true
+CFG["traceNPC"]       = false
+CFG["traceFov"]       = 130
+CFG["traceChance"]    = 100
+
 CFG["ballSize"]    = 38
 CFG["smooth"]      = 20
 CFG["pred"]        = 0
@@ -526,8 +535,9 @@ local function sliderAt(pos)
     end
 end
 
-local FovCircle, TracerLine, SAFovCircle, SATracer
+local FovCircle, TracerLine, SAFovCircle, SATracer, TraceFovCircle, TraceTracer
 local currentSAPart = nil
+local currentTracePart = nil
 local saUnhook, SA_READY, SA_HOOK_CAPABLE = nil, false, false
 local installSAHooks
 
@@ -556,6 +566,13 @@ local function applySAFov()
     SAFovCircle.Size = UDim2.fromOffset(CFG["saFov"]*2, CFG["saFov"]*2)
     local c = SAFovCircle:FindFirstChildOfClass("UICorner")
     if c then c.CornerRadius = UDim.new(0, CFG["saFov"]) end
+end
+
+local function applyTraceFov()
+    if not TraceFovCircle then return end
+    TraceFovCircle.Size = UDim2.fromOffset(CFG["traceFov"]*2, CFG["traceFov"]*2)
+    local c = TraceFovCircle:FindFirstChildOfClass("UICorner")
+    if c then c.CornerRadius = UDim.new(0, CFG["traceFov"]) end
 end
 
 local function applyFov()
@@ -712,6 +729,16 @@ local function buildUI()
     
     SATracer = new("Frame", {BackgroundColor3=Color3.fromRGB(190,120,255),
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5)},GUI)
+        
+    TraceFovCircle = new("Frame", {Size=UDim2.fromOffset(CFG["traceFov"]*2,CFG["traceFov"]*2),
+        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=0.95,
+        BackgroundColor3=Color3.new(0,0,0),Visible=false},GUI)
+    corner(TraceFovCircle,CFG["traceFov"])
+    stroke(TraceFovCircle,Color3.fromRGB(0,255,255),1.5)
+    
+    TraceTracer = new("Frame", {BackgroundColor3=Color3.fromRGB(0,255,255),
+        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5)},GUI)
+
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5)},GUI)
 
@@ -765,7 +792,7 @@ local function buildUI()
     contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1},panel)
     
     local pages = {}
-    local order = {"draw", "aim", "item", "sa"}
+    local order = {"draw", "aim", "item", "sa", "trace"}
     for _,k in ipairs(order) do
         pages[k] = new("ScrollingFrame", {
             Size=UDim2.new(1,0,1,0),
@@ -810,21 +837,19 @@ local function buildUI()
     makeSwitch(pages.sa, 128, "显示静默圈", "saShowFov")
     makeSwitch(pages.sa, 160, "射线显示",   "saTracer")
     makeSwitch(pages.sa, 192, "打NPC",      "saNPC")
-    makeSlider(pages.sa, 224, "静默圈半径", 30, 300, CFG["saFov"], SA_C,
-        function(v) CFG["saFov"] = v; applySAFov() end)
-    makeSlider(pages.sa, 270, "命中率%", 0, 100, CFG["saChance"], SA_C,
-        function(v) CFG["saChance"] = v end)
-    
-    makeSwitch(pages.sa, 316, "直接伤害",   "saDamage")
-    makeSwitch(pages.sa, 348, "距离校验",   "saDmgRange")
-    makeSwitch(pages.sa, 380, "伤害抖动",   "saDmgJitter")
-    makeSlider(pages.sa, 412, "伤害值",     1, 200, CFG["saDamageVal"], SA_C,
-        function(v) CFG["saDamageVal"] = v end)
-    makeSlider(pages.sa, 458, "触发频率/秒", 1, 20, CFG["saDamageRate"], SA_C,
-        function(v) CFG["saDamageRate"] = v end)
-    new("TextLabel", {Size=UDim2.new(1,0,0,12),Position=UDim2.fromOffset(2,502),BackgroundTransparency=1,
-        Text="复制真实开火包 · 只换目标",Font=Enum.Font.Gotham,TextSize=9,
-        TextColor3=SUB_TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left},pages.sa)
+    makeSlider(pages.sa, 224, "静默圈半径", 30, 300, CFG["saFov"], SA_C, function(v) CFG["saFov"] = v; applySAFov() end)
+    makeSlider(pages.sa, 270, "命中率%", 0, 100, CFG["saChance"], SA_C, function(v) CFG["saChance"] = v end)
+
+    local TRACE_C = Color3.fromRGB(0, 255, 255)
+    makeSwitch(pages.trace, 0,   "子弹追踪",   "traceOn")
+    makeSwitch(pages.trace, 32,  "瞄准头部",   "traceHead")
+    makeSwitch(pages.trace, 64,  "队伍检测",   "traceTeam")
+    makeSwitch(pages.trace, 96,  "视线检测",   "traceWall")
+    makeSwitch(pages.trace, 128, "显示追踪圈", "traceShowFov")
+    makeSwitch(pages.trace, 160, "显示追踪线", "traceTracer")
+    makeSwitch(pages.trace, 192, "追踪NPC",    "traceNPC")
+    makeSlider(pages.trace, 224, "追踪圈半径", 30, 300, CFG["traceFov"], TRACE_C, function(v) CFG["traceFov"] = v; applyTraceFov() end)
+    makeSlider(pages.trace, 270, "触发概率%", 1, 100, CFG["traceChance"], TRACE_C, function(v) CFG["traceChance"] = v end)
 
     makeSwitchSmall(pages.item, 0, "物资总开关", "item".."ESP")
     local iy = 26
@@ -869,7 +894,7 @@ local function buildUI()
 
     local tabs = {}
     local tabStrokes = {}
-    local labels = {draw="绘制",aim="自瞄",item="物资",sa="寂寞"}
+    local labels = {draw="绘制",aim="自瞄",item="物资",sa="寂寞", trace="追踪"}
     local currentTab = "draw"
     local function selectTab(name)
         currentTab = name
@@ -996,6 +1021,7 @@ local function buildUI()
         for key, lab in pairs(itemLabels) do destroyItemLabel(lab) end
         itemLabels = {}
         CFG["saOn"] = false
+        CFG["traceOn"] = false
         uninstallSAHooks()
         if GUI then GUI:Destroy() end
         for _,b in ipairs(balls) do if b.gui then b.gui:Destroy() end end
@@ -1284,30 +1310,29 @@ local function getSkeletonPoints(ch)
 end
 
 local function getScreenBoundingBox(ch)
-    local head = ch:FindFirstChild("Head")
-    local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if not (head and root) then return nil end
+    local minX, minY = math.huge, math.huge
+    local maxX, maxY = -math.huge, -math.huge
+    local found = false
 
-    local topPos = head.Position + Vector3.new(0, 0.5, 0)
-    local botPos = root.Position - Vector3.new(0, 2.5, 0)
-    
-    local spTop, onTop = cam:WorldToViewportPoint(topPos)
-    local spBot, onBot = cam:WorldToViewportPoint(botPos)
-    
-    if onTop and onBot and spTop.Z > 0 and spBot.Z > 0 then
-        local minY = math.min(spTop.Y, spBot.Y)
-        local maxY = math.max(spTop.Y, spBot.Y)
-        local height = maxY - minY
-        local width = height * 0.65
-        local cx = (spTop.X + spBot.X) / 2
-        
-        local minX = cx - width / 2
-        local maxX = cx + width / 2
-        
-        if math.abs(minX) < 5000 and math.abs(minY) < 5000 then
-            return minX, minY, maxX, maxY
+    local cf, size = ch:GetBoundingBox()
+    local x, y, z = size.X / 2, size.Y / 2, size.Z / 2
+    local corners = {
+        cf * Vector3.new( x,  y,  z), cf * Vector3.new(-x,  y,  z),
+        cf * Vector3.new( x, -y,  z), cf * Vector3.new(-x, -y,  z),
+        cf * Vector3.new( x,  y, -z), cf * Vector3.new(-x,  y, -z),
+        cf * Vector3.new( x, -y, -z), cf * Vector3.new(-x, -y, -z),
+    }
+    for _, pos in ipairs(corners) do
+        local sp, on = cam:WorldToViewportPoint(pos)
+        if on and sp.Z > 0 and math.abs(sp.X) < 5000 and math.abs(sp.Y) < 5000 then
+            minX = math.min(minX, sp.X)
+            maxX = math.max(maxX, sp.X)
+            minY = math.min(minY, sp.Y)
+            maxY = math.max(maxY, sp.Y)
+            found = true
         end
     end
+    if found then return minX, minY, maxX, maxY end
     return nil
 end
 
@@ -1365,14 +1390,14 @@ local function saDir(origin, pos)
     return d / m
 end
 
-local function pickSilentTarget()
+local function pickSilentTarget(prefix)
     local lpChar = lp.Character
     if not lpChar then return nil end
     local root = lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Torso")
     if not root then return nil end
     local vp = cam.ViewportSize
     local cx, cy = vp.X * 0.5, vp.Y * 0.5
-    local radius = CFG["saFov"]
+    local radius = CFG[prefix.."Fov"]
     local myTeam = lp.Team
     local bestPart, bestScore = nil, nil
     local function consider(ch)
@@ -1380,7 +1405,7 @@ local function pickSilentTarget()
         local hum = ch:FindFirstChildOfClass("Humanoid")
         if not hum or hum.Health <= 0 then return end
         local part
-        if CFG["saHead"] then part = ch:FindFirstChild("Head") end
+        if CFG[prefix.."Head"] then part = ch:FindFirstChild("Head") end
         if not part then
             part = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso") or ch:FindFirstChild("Head")
         end
@@ -1390,17 +1415,17 @@ local function pickSilentTarget()
         if not (on and sp.Z > 0) then return end
         local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(cx, cy)).Magnitude
         if d > radius or (bestScore and d >= bestScore) then return end
-        if CFG["saWall"] and not isVisible(ch) then return end
+        if CFG[prefix.."Wall"] and not isVisible(ch) then return end
         bestScore, bestPart = d, part
     end
     local players = P:GetPlayers()
     for i = 1, #players do
         local pl = players[i]
-        if pl ~= lp and pl.Character and (not CFG["saTeam"] or pl.Team ~= myTeam) then
+        if pl ~= lp and pl.Character and (not CFG[prefix.."Team"] or pl.Team ~= myTeam) then
             consider(pl.Character)
         end
     end
-    if CFG["saNPC"] then
+    if CFG[prefix.."NPC"] then
         for i = 1, #NPCs do
             local m = NPCs[i]
             if m.Parent then consider(m) end
@@ -1417,96 +1442,9 @@ local function saPanic()
     SA_ERR = SA_ERR + 1
     if SA_ERR >= 6 then
         CFG["saOn"] = false
+        CFG["traceOn"] = false
         pcall(uninstallSAHooks)
     end
-end
-
-local dmgTemplates = {}
-local DMG_TTL = 6.0
-local DMG_NAME_HINTS = {"damage","hit","attack","deal","hurt","combat","dmg","slash","shoot","fire","kill","take"}
-local saDmgAcc = 0
-
-local function isDmgRemoteName(n)
-    local ln = string.lower(n or "")
-    for _, kw in ipairs(DMG_NAME_HINTS) do
-        if ln:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function recordDmgTemplate(self, args)
-    if not self or typeof(self) ~= "Instance" then return end
-    if not (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then return end
-    if not isDmgRemoteName(self.Name) then return end
-    local tpl = {}
-    for i = 1, #args do tpl[i] = typeof(args[i]) end
-    dmgTemplates[self] = { args = args, tpl = tpl, t = os.clock() }
-end
-
-local function pruneDmgTemplates()
-    local now = os.clock()
-    for rmt, rec in pairs(dmgTemplates) do
-        if now - rec.t > DMG_TTL or not rmt.Parent then
-            dmgTemplates[rmt] = nil
-        end
-    end
-end
-
-local function buildDmgArgs(rec, targetPart, targetChar)
-    local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-    local out = {}
-    local lastNumIdx = nil
-    for i = 1, #rec.args do
-        local v, t = rec.args[i], rec.tpl[i]
-        if t == "Instance" then
-            if v and (v:IsA("BasePart") or v:IsA("Humanoid") or v:IsA("Model")) then
-                if v:IsA("Humanoid") and targetHum then out[i] = targetHum
-                else out[i] = targetPart end
-            else
-                out[i] = v
-            end
-        elseif t == "Vector3" then
-            out[i] = targetPart.Position
-        elseif t == "CFrame" then
-            out[i] = targetPart.CFrame
-        else
-            out[i] = v
-            if t == "number" then lastNumIdx = i end
-        end
-    end
-    if CFG["saDmgJitter"] and lastNumIdx then
-        local base = CFG["saDamageVal"]
-        local jit = 1 + (math.random() - 0.5) * 0.3
-        out[lastNumIdx] = math.floor(base * jit + 0.5)
-    end
-    return out
-end
-
-local saDmgLastFire = 0
-
-local function fireDamageNow(targetPart)
-    if not targetPart or not targetPart.Parent then return end
-    local targetChar = targetPart:FindFirstAncestorWhichIsA("Model")
-    if not targetChar or not targetChar:FindFirstChildOfClass("Humanoid") then return end
-    local now = os.clock()
-    if now - saDmgLastFire < 0.05 then return end
-    local lpChar = lp.Character
-    local lpRoot = lpChar and (lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Torso"))
-    if CFG["saDmgRange"] and lpRoot then
-        if (lpRoot.Position - targetPart.Position).Magnitude > 100 then return end
-    end
-    pruneDmgTemplates()
-    local fires = 0
-    for rmt, rec in pairs(dmgTemplates) do
-        if rmt.Parent and fires < 3 then
-            local args = buildDmgArgs(rec, targetPart, targetChar)
-            pcall(function()
-                if rmt:IsA("RemoteEvent") then rmt:FireServer(table.unpack(args)) end
-            end)
-            fires = fires + 1
-        end
-    end
-    if fires > 0 then saDmgLastFire = now end
 end
 
 installSAHooks = function()
@@ -1526,7 +1464,7 @@ installSAHooks = function()
 
     local function guard(fn, fallback)
         return newcclosure(function(...)
-            if not CFG["saOn"] then return fallback(...) end
+            if not CFG["saOn"] and not CFG["traceOn"] then return fallback(...) end
             local ok, res = pcall(fn, ...)
             if ok then return res end
             saPanic()
@@ -1538,13 +1476,9 @@ installSAHooks = function()
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
             local method = getnamecallmethod()
-            if CFG["saDamage"] and method == "FireServer" and not checkcaller() then
-                local self = ...
-                local okL = pcall(recordDmgTemplate, self, {select(2, ...)})
-                if not okL then saPanic() end
-            end
-            local part = currentSAPart
-            if not CFG["saOn"] or not part or not part.Parent then return oldNamecall(...) end
+            local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
+            
+            if not part or not part.Parent then return oldNamecall(...) end
             if not SA_METHODS[method] or checkcaller() then return oldNamecall(...) end
             local self = ...
             local args = { select(2, ...) }
@@ -1555,7 +1489,8 @@ installSAHooks = function()
                     local ok2, src = pcall(getcallingscript)
                     if ok2 and src and SA_SKIP_SRC[tostring(src)] then callerOk = false end
                 end
-                if not callerOk or math.random(1, 100) > CFG["saChance"] then return nil end
+                local chance = (CFG["traceOn"] and part == currentTracePart) and CFG["traceChance"] or CFG["saChance"]
+                if not callerOk or math.random(1, 100) > chance then return nil end
                 local origin
                 if method == "Raycast" or method == "FindPartOnRay" or method == "findPartOnRay"
                     or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
@@ -1593,7 +1528,7 @@ installSAHooks = function()
             local Mouse = lp:GetMouse()
             local oldIndex
             oldIndex = hookmetamethod(game, "__index", guard(function(self, key)
-                local part = currentSAPart
+                local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
                 if not (part and part.Parent) or self ~= Mouse or checkcaller() then
                     return oldIndex(self, key)
                 end
@@ -1616,7 +1551,7 @@ installSAHooks = function()
         pcall(function()
             local oldNew
             oldNew = hf(Ray.new, guard(function(origin, direction)
-                local part = currentSAPart
+                local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
                 if not (part and part.Parent) or checkcaller() then
                     return oldNew(origin, direction)
                 end
@@ -2051,27 +1986,21 @@ bind(RS.RenderStepped:Connect(function(dt)
     drawItemESP()
     local needTarget = (CFG["aim".."Assist"] and wantAim) or CFG["show".."Fov"]
     AIM = needTarget and pickTarget() or nil
-    if CFG["saOn"] and not SA_READY and not saUnhook then
+    
+    if (CFG["saOn"] or CFG["traceOn"]) and not SA_READY and not saUnhook then
         if SA_HOOK_CAPABLE then
             installSAHooks()
         else
             CFG["saOn"] = false
+            CFG["traceOn"] = false
         end
-    elseif not CFG["saOn"] and saUnhook then
+    elseif not CFG["saOn"] and not CFG["traceOn"] and saUnhook then
         uninstallSAHooks()
     end
-    currentSAPart = CFG["saOn"] and pickSilentTarget() or nil
-    if CFG["saDamage"] and currentSAPart and SA_READY then
-        local interval = 1 / math.max(CFG["saDamageRate"], 1)
-        local jitter = 0.75 + math.random() * 0.5
-        saDmgAcc = saDmgAcc + dt
-        if saDmgAcc >= interval * jitter then
-            saDmgAcc = 0
-            fireDamageNow(currentSAPart)
-        end
-    else
-        saDmgAcc = 0
-    end
+    
+    currentSAPart = CFG["saOn"] and pickSilentTarget("sa") or nil
+    currentTracePart = CFG["traceOn"] and pickSilentTarget("trace") or nil
+    
     local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
     for i = 1, #balls do
         local b = balls[i]
@@ -2109,6 +2038,29 @@ bind(RS.RenderStepped:Connect(function(dt)
             SATracer.Visible = false
         end
     end
+
+    if TraceFovCircle then
+        local tv = CFG["traceOn"] and CFG["traceShowFov"]
+        if TraceFovCircle.Visible ~= tv then TraceFovCircle.Visible = tv end
+    end
+    if TraceTracer then
+        local tp = currentTracePart
+        if CFG["traceOn"] and CFG["traceTracer"] and tp and tp.Parent then
+            local ssp, son = cam:WorldToViewportPoint(tp.Position)
+            if son and ssp.Z > 0 and ssp.X >= 0 and ssp.X <= vp.X and ssp.Y >= 0 and ssp.Y <= vp.Y then
+                local sdx, sdy = ssp.X - center.X, ssp.Y - center.Y
+                TraceTracer.Visible = true
+                TraceTracer.Position = UDim2.fromOffset((center.X + ssp.X) / 2, (center.Y + ssp.Y) / 2)
+                TraceTracer.Size = UDim2.fromOffset(math.sqrt(sdx * sdx + sdy * sdy), 1.5)
+                TraceTracer.Rotation = math.deg(math.atan2(sdy, sdx))
+            elseif TraceTracer.Visible then
+                TraceTracer.Visible = false
+            end
+        elseif TraceTracer.Visible then
+            TraceTracer.Visible = false
+        end
+    end
+
     if TracerLine then
         if CFG["show".."Fov"] and AIM then
             local sp, onScreen = cam:WorldToViewportPoint(AIM.pos)
