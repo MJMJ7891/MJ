@@ -98,6 +98,12 @@ CFG["traceTracer"]    = true
 CFG["traceNPC"]       = false
 CFG["traceFov"]       = 130
 CFG["traceChance"]    = 100
+CFG["traceLead"]      = 30     -- 提前量（毫秒）
+CFG["traceSpeed"]     = 900    -- 重定向后的最低速度 studs/s
+CFG["traceAngle"]     = 45     -- 允许的最大弹道偏角
+CFG["traceRate"]      = 12     -- 每秒最多改写投射物次数
+CFG["traceMinSpeed"]  = 40     -- 判定为投射物的最低速度
+CFG["traceMaxSize"]   = 10     -- 判定为投射物的最大体积
 
 CFG["ballSize"]    = 38
 CFG["smooth"]      = 20
@@ -1464,7 +1470,7 @@ installSAHooks = function()
 
     local function guard(fn, fallback)
         return newcclosure(function(...)
-            if not CFG["saOn"] and not CFG["traceOn"] then return fallback(...) end
+            if not CFG["saOn"] then return fallback(...) end
             local ok, res = pcall(fn, ...)
             if ok then return res end
             saPanic()
@@ -1476,7 +1482,7 @@ installSAHooks = function()
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
             local method = getnamecallmethod()
-            local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
+            local part = CFG["saOn"] and currentSAPart or nil
             
             if not part or not part.Parent then return oldNamecall(...) end
             if not SA_METHODS[method] or checkcaller() then return oldNamecall(...) end
@@ -1489,7 +1495,7 @@ installSAHooks = function()
                     local ok2, src = pcall(getcallingscript)
                     if ok2 and src and SA_SKIP_SRC[tostring(src)] then callerOk = false end
                 end
-                local chance = (CFG["traceOn"] and part == currentTracePart) and CFG["traceChance"] or CFG["saChance"]
+                local chance = CFG["saChance"]
                 if not callerOk or math.random(1, 100) > chance then return nil end
                 local origin
                 if method == "Raycast" or method == "FindPartOnRay" or method == "findPartOnRay"
@@ -1528,7 +1534,7 @@ installSAHooks = function()
             local Mouse = lp:GetMouse()
             local oldIndex
             oldIndex = hookmetamethod(game, "__index", guard(function(self, key)
-                local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
+                local part = CFG["saOn"] and currentSAPart or nil
                 if not (part and part.Parent) or self ~= Mouse or checkcaller() then
                     return oldIndex(self, key)
                 end
@@ -1551,7 +1557,7 @@ installSAHooks = function()
         pcall(function()
             local oldNew
             oldNew = hf(Ray.new, guard(function(origin, direction)
-                local part = (CFG["traceOn"] and currentTracePart) or (CFG["saOn"] and currentSAPart)
+                local part = CFG["saOn"] and currentSAPart or nil
                 if not (part and part.Parent) or checkcaller() then
                     return oldNew(origin, direction)
                 end
@@ -1933,6 +1939,102 @@ local function updateUnit(it, camPos)
     end
 end
 
+-- ================= 真正的子弹追踪（纯 Lua，不动元表） =================
+-- 对物理投射物做速度重定向：先扫描 workspace 里高速小体积部件，
+-- 再按“提前量 + 偏角闸门 + 限速 + 概率”改写 AssemblyLinearVelocity/CFrame。
+local Trace = { list = {}, scanTick = 0, last = 0, hits = 0, scans = 0 }
+
+local TRACE_NAMES = { "bullet", "projectile", "arrow", "spear", "ball", "rock",
+                     "orb", "missile", "pellet", "dart", "knife", "bolt", "stone" }
+
+local function trNamed(p)
+    local n = string.lower(p.Name)
+    for _, w in ipairs(TRACE_NAMES) do
+        if string.find(n, w, 1, true) then return true end
+    end
+    return false
+end
+
+local function trCandidate(p)
+    if not p or not p.Parent or not p:IsA("BasePart") then return false end
+    if p.Anchored then return false end
+    if p.Name == "Handle" then return false end
+    if lp.Character and p:IsDescendantOf(lp.Character) then return false end
+    if isCharacterPart(p) then return false end
+    local okv, v = pcall(function() return p.AssemblyLinearVelocity end)
+    if not okv or not v then return false end
+    if v.Magnitude < CFG["traceMinSpeed"] then return false end
+    local oks, sz = pcall(function() return p.Size.Magnitude end)
+    if not oks or not sz or sz > CFG["traceMaxSize"] then return false end
+    return true
+end
+
+local function trScan()
+    local out = {}
+    pcall(function()
+        for _, d in ipairs(workspace:GetChildren()) do
+            if trCandidate(d) then out[#out + 1] = d end
+        end
+    end)
+    Trace.scans = Trace.scans + 1
+    return out
+end
+
+local function trStep(dt)
+    if not CFG["traceOn"] then return end
+    local tgt = currentTracePart
+    if not tgt or not tgt.Parent or not cam then return end
+
+    -- 只处理 FOV 圈内目标
+    local vp = cam.ViewportSize
+    local sp, on = cam:WorldToViewportPoint(tgt.Position)
+    if not (on and sp.Z > 0) then return end
+    local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(vp.X * 0.5, vp.Y * 0.5)).Magnitude
+    if d > CFG["traceFov"] then return end
+
+    -- 触发概率
+    if math.random(1, 100) > CFG["traceChance"] then return end
+
+    -- 限速
+    local now = os.clock()
+    if now - Trace.last < 1 / math.max(CFG["traceRate"], 1) then return end
+
+    -- 每 2 帧重扫（投射物出现/消失很快）
+    Trace.scanTick = Trace.scanTick + 1
+    if Trace.scanTick % 2 == 0 or #Trace.list == 0 then
+        Trace.list = trScan()
+    end
+    if #Trace.list == 0 then return end
+
+    -- 目标点 + 提前量
+    local aimPos = tgt.Position
+    if CFG["traceLead"] > 0 then
+        local okv, v = pcall(getVel, tgt.Parent, aimPos)
+        if okv and v then aimPos = aimPos + v * (CFG["traceLead"] / 1000) end
+    end
+
+    for _, p in ipairs(Trace.list) do
+        if p.Parent and trCandidate(p) then
+            local dir = aimPos - p.Position
+            if dir.Magnitude > 0.5 then
+                local u = dir.Unit
+                local vel = p.AssemblyLinearVelocity
+                local ang = math.deg(math.acos(math.clamp(vel.Unit:Dot(u), -1, 1)))
+                if ang <= CFG["traceAngle"] then
+                    local speed = math.max(vel.Magnitude, CFG["traceSpeed"])
+                    pcall(function()
+                        p.AssemblyLinearVelocity = u * speed
+                        p.CFrame = CFrame.lookAt(p.Position, p.Position + u)
+                    end)
+                    Trace.hits = Trace.hits + 1
+                    Trace.last = now
+                    break
+                end
+            end
+        end
+    end
+end
+
 bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
     local curCam = workspace.CurrentCamera
@@ -1987,19 +2089,19 @@ bind(RS.RenderStepped:Connect(function(dt)
     local needTarget = (CFG["aim".."Assist"] and wantAim) or CFG["show".."Fov"]
     AIM = needTarget and pickTarget() or nil
     
-    if (CFG["saOn"] or CFG["traceOn"]) and not SA_READY and not saUnhook then
+    if CFG["saOn"] and not SA_READY and not saUnhook then
         if SA_HOOK_CAPABLE then
             installSAHooks()
         else
-            CFG["saOn"] = false
-            CFG["traceOn"] = false
+            CFG["saOn"] = false   -- traceOn 走纯 Lua 投射物追踪，不受 hook 能力限制
         end
-    elseif not CFG["saOn"] and not CFG["traceOn"] and saUnhook then
+    elseif not CFG["saOn"] and saUnhook then
         uninstallSAHooks()
     end
     
     currentSAPart = CFG["saOn"] and pickSilentTarget("sa") or nil
     currentTracePart = CFG["traceOn"] and pickSilentTarget("trace") or nil
+    if CFG["traceOn"] then pcall(trStep, dt) end
     
     local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
     for i = 1, #balls do
