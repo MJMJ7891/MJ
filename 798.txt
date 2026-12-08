@@ -62,7 +62,7 @@ CFG["npc".."Boss"]     = true
 CFG["npc".."BossOnly"] = false
 CFG["npc".."BossAim"]  = true
 
--- 寂寞自瞄 (原sa)
+-- 寂寞自瞄
 CFG["saOn"]        = false
 CFG["saHead"]      = true
 CFG["saTeam"]      = true
@@ -73,7 +73,7 @@ CFG["saNPC"]       = false
 CFG["saFov"]       = 130
 CFG["saChance"]    = 100
 
--- 子弹弹道追踪（改 Fire.FireServer 方向）
+-- 子弹弹道追踪（改 Fire.FireServer 的 direction）
 CFG["traceOn"]        = false
 CFG["traceHead"]      = true
 CFG["traceTeam"]      = true
@@ -520,9 +520,11 @@ local function uninstallSAHooks()
 end
 
 -- =====================================================================
--- 子弹弹道追踪：改写 Fire.FireServer 的 direction（args[2]）
+-- 子弹弹道追踪：改写 Fire.FireServer 的 direction
+-- __namecall 布局：args = { "FireServer", origin, dir, bool, {id,t} }
+-- 所以 origin = args[2]，dir = args[3]，改 args[3]
 -- =====================================================================
-local Trace = { ready = false, unhook = nil, hits = 0, lookBlocked = 0 }
+local Trace = { ready = false, unhook = nil, hits = 0, lookBlocked = 0, errs = 0 }
 
 local FIRE_REMOTE_NAMES = { Fire = true, fire = true, FireBullet = true }
 local LOOK_REMOTE_NAMES = { AimWatchLook = true }
@@ -554,12 +556,13 @@ local function tracePredictPos(part, leadMs)
     return part.Position
 end
 
+-- args = { "FireServer", origin, dir, bool, {id,t} }
 local function tryRedirect(args)
     local tgt = currentTracePart
     if not tgt or not tgt.Parent or not cam then return false end
 
-    local origin = args[1]
-    local dir    = args[2]
+    local origin = args[2]
+    local dir    = args[3]
     if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return false end
     local mag = dir.Magnitude
     if mag < 1e-4 then return false end
@@ -584,7 +587,7 @@ local function tryRedirect(args)
     if ang > CFG["traceAngle"] then return false end
     if ang < 1 then return false end
 
-    args[2] = newUnit * mag
+    args[3] = newUnit * mag
     Trace.hits = Trace.hits + 1
     return true
 end
@@ -613,7 +616,10 @@ local function installTraceHook()
         end
 
         if isFireRemote(self) and CFG["traceOn"] then
-            if tryRedirect(args) then
+            local okR, changed = pcall(tryRedirect, args)
+            if not okR then
+                Trace.errs = Trace.errs + 1
+            elseif changed then
                 return old(self, unpackFn(args, 1, args.n))
             end
         end
@@ -630,6 +636,7 @@ local function uninstallTraceHook()
     Trace.ready = false
     Trace.hits = 0
     Trace.lookBlocked = 0
+    Trace.errs = 0
 end
 
 local function tracePulse()
@@ -2185,7 +2192,7 @@ end))
 local okB, errB = pcall(buildUI)
 if not okB then
     print("[798] 界面构建失败: "..tostring(errB))
-    local t = Instance.new("TextLabel", Instance.new("ScreenGui", game:GetService("CoreGui")))
+    local t = Instance.new("TextLabel", Instance.new("ScreenGui", game:GetService("CoreGUI")))
     t.Size = UDim2.new(1, 0, 0, 60); t.Position = UDim2.new(0, 0, 0, 56)
     t.TextColor3 = Color3.fromRGB(255, 80, 80); t.TextWrapped = true
     t.Text = "798 出错: "..tostring(errB)
