@@ -62,7 +62,7 @@ CFG["npc".."Boss"]     = true
 CFG["npc".."BossOnly"] = false
 CFG["npc".."BossAim"]  = true
 
--- 寂寞自瞄
+-- 寂寞自瞄 (原sa)
 CFG["saOn"]        = false
 CFG["saHead"]      = true
 CFG["saTeam"]      = true
@@ -331,8 +331,8 @@ local function computeVisible(ch)
     if okG and list then
         for _, part in ipairs(list) do
             if part and part.Parent and part ~= head then
-                local tr = part.Transparency or 0
-                if part.CanCollide ~= false and tr <= 0.7 then return false end
+                local tr2 = part.Transparency or 0
+                if part.CanCollide ~= false and tr2 <= 0.7 then return false end
             end
         end
         return true
@@ -521,10 +521,9 @@ end
 
 -- =====================================================================
 -- 子弹弹道追踪：改写 Fire.FireServer 的 direction
--- __namecall 布局：args = { "FireServer", origin, dir, bool, {id,t} }
--- 所以 origin = args[2]，dir = args[3]，改 args[3]
+-- 布局自适应：兼容 (self, origin, dir, ...) 与 (self, "FireServer", origin, dir, ...)
 -- =====================================================================
-local Trace = { ready = false, unhook = nil, hits = 0, lookBlocked = 0, errs = 0 }
+local Trace = { ready = false, unhook = nil, hits = 0, lookBlocked = 0, errs = 0, lastLayout = "?" }
 
 local FIRE_REMOTE_NAMES = { Fire = true, fire = true, FireBullet = true }
 local LOOK_REMOTE_NAMES = { AimWatchLook = true }
@@ -556,13 +555,22 @@ local function tracePredictPos(part, leadMs)
     return part.Position
 end
 
--- args = { "FireServer", origin, dir, bool, {id,t} }
-local function tryRedirect(args)
+local function detectFireLayout(all)
+    local second = all[2]
+    if typeof(second) == "Vector3" then
+        return 2, 3
+    elseif typeof(second) == "string" then
+        return 3, 4
+    end
+    return nil
+end
+
+local function tryRedirect(all, originIdx, dirIdx)
     local tgt = currentTracePart
     if not tgt or not tgt.Parent or not cam then return false end
 
-    local origin = args[2]
-    local dir    = args[3]
+    local origin = all[originIdx]
+    local dir    = all[dirIdx]
     if typeof(origin) ~= "Vector3" or typeof(dir) ~= "Vector3" then return false end
     local mag = dir.Magnitude
     if mag < 1e-4 then return false end
@@ -587,7 +595,7 @@ local function tryRedirect(args)
     if ang > CFG["traceAngle"] then return false end
     if ang < 1 then return false end
 
-    args[3] = newUnit * mag
+    all[dirIdx] = newUnit * mag
     Trace.hits = Trace.hits + 1
     return true
 end
@@ -607,8 +615,9 @@ local function installTraceHook()
         if checkcaller() then return old(...) end
         local method = getnamecallmethod()
         if method ~= "FireServer" then return old(...) end
-        local self = ...
-        local args = table.pack(select(2, ...))
+
+        local all = table.pack(...)
+        local self = all[1]
 
         if isLookRemote(self) and CFG["traceBlockLook"] then
             Trace.lookBlocked = Trace.lookBlocked + 1
@@ -616,11 +625,15 @@ local function installTraceHook()
         end
 
         if isFireRemote(self) and CFG["traceOn"] then
-            local okR, changed = pcall(tryRedirect, args)
-            if not okR then
-                Trace.errs = Trace.errs + 1
-            elseif changed then
-                return old(self, unpackFn(args, 1, args.n))
+            local oi, di = detectFireLayout(all)
+            if oi then
+                Trace.lastLayout = tostring(oi).."/"..tostring(di)
+                local okR, changed = pcall(tryRedirect, all, oi, di)
+                if not okR then
+                    Trace.errs = Trace.errs + 1
+                elseif changed then
+                    return old(unpackFn(all, 1, all.n))
+                end
             end
         end
         return old(...)
@@ -637,6 +650,7 @@ local function uninstallTraceHook()
     Trace.hits = 0
     Trace.lookBlocked = 0
     Trace.errs = 0
+    Trace.lastLayout = "?"
 end
 
 local function tracePulse()
@@ -2090,8 +2104,8 @@ bind(RS.RenderStepped:Connect(function(dt)
         local b = balls[i]
         if b.btn.Visible ~= ballShow then b.btn.Visible = ballShow end
         if ballShow then
-            local tr = (b == scopeBall and scopeActive) and 0.05 or ((b.pressed and 0.05) or 0.25)
-            if b.btn.BackgroundTransparency ~= tr then b.btn.BackgroundTransparency = tr end
+            local tr2 = (b == scopeBall and scopeActive) and 0.05 or ((b.pressed and 0.05) or 0.25)
+            if b.btn.BackgroundTransparency ~= tr2 then b.btn.BackgroundTransparency = tr2 end
             if b.btn.TextTransparency ~= 0 then b.btn.TextTransparency = 0 end
             local stTr = (b.pressed or (b == scopeBall and scopeActive)) and 0 or 0.2
             if b.stroke.Transparency ~= stTr then b.stroke.Transparency = stTr end
