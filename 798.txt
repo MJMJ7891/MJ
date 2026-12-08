@@ -1191,9 +1191,16 @@ local function newESP()
     local h = new("Frame", {BackgroundTransparency=1,Visible=false},GUI)
     local box = new("Frame", {BackgroundTransparency=1,Visible=false},h)
     local st = new("UIStroke", {Thickness=1.5},box)
-    local name = new("TextLabel", {BackgroundTransparency=1,Visible=false,Font=Enum.Font.GothamBold,TextSize=10,
-        Size=UDim2.fromOffset(140,12),ZIndex=10,
-        TextColor3=Color3.new(1,1,1),TextStrokeTransparency=0.2},h)
+    local name = new("TextLabel", {
+        BackgroundTransparency=1, Visible=false,
+        Font=Enum.Font.GothamBold, TextSize=11,
+        Size=UDim2.fromOffset(0,12),
+        AutomaticSize=Enum.AutomaticSize.X,
+        AnchorPoint=Vector2.new(0.5,1),
+        ZIndex=10,
+        TextColor3=Color3.new(1,1,1),
+        TextStrokeTransparency=0.2,
+    }, h)
     local hpBg = new("Frame", {BackgroundColor3=Color3.fromRGB(0,0,0),BackgroundTransparency=0.3,Visible=false},h)
     corner(hpBg, 2)
     local hpFg = new("Frame", {BackgroundColor3=Color3.fromRGB(0,255,0),Visible=false},h)
@@ -1209,14 +1216,10 @@ local function newESP()
         ZIndex=10,
         TextXAlignment=Enum.TextXAlignment.Center
     },h)
-    local headRing = new("Frame", {Size=UDim2.fromOffset(6,6),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1},h)
-    new("UICorner", {CornerRadius=UDim.new(0.5,0)}, headRing)
-    local headStroke = stroke(headRing,CFG["vis".."Color"],1.5)
     local bones = createBoneRenderer()
     return {
         holder=h,box=box,st=st,name=name,hpBg=hpBg,hpFg=hpFg,
         weaponLbl=weaponLbl,
-        headRing=headRing,headStroke=headStroke,
         bones=bones
     }
 end
@@ -1875,7 +1878,6 @@ end
 
 local function unitOff(e)
     if e.holder.Visible then e.holder.Visible = false end
-    if e.headRing.Visible then e.headRing.Visible = false end
     if e._skeld then
         hideSkeleton(e.bones)
         e._skeld = false
@@ -1958,7 +1960,18 @@ local function updateUnit(it, camPos)
         if e._txt ~= txt then e.name.Text = txt; e._txt = txt end
         local ncol = isBoss and BOSS_NAME_COLOR or WHITE
         if e._ncol ~= ncol then e.name.TextColor3 = ncol; e._ncol = ncol end
-        e.name.Position = UDim2.fromOffset(cx - 70, drawY - 12)
+
+        local headPart = ch:FindFirstChild("Head")
+        local nameX = cx
+        if headPart then
+            local hp, hon = cam:WorldToViewportPoint(headPart.Position)
+            if hon and hp.Z > 0 then nameX = hp.X end
+        end
+
+        local tsz = math.clamp(math.floor(height * 0.28), 8, 13)
+        if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
+
+        e.name.Position = UDim2.fromOffset(nameX, drawY - 2)
     end
     if hpOn and hum then
         local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
@@ -2000,26 +2013,12 @@ local function updateUnit(it, camPos)
                     sp[k] = Vector2.new(p.X, p.Y)
                 end
             end
-            if sp.Head then
-                e.headRing.Visible = true
-                e.headRing.Position = UDim2.fromOffset(sp.Head.X, sp.Head.Y)
-                local rr = math.clamp(height * 0.11, 3, 10)
-                if e._rr ~= rr then
-                    e.headRing.Size = UDim2.fromOffset(rr * 2, rr * 2)
-                    e._rr = rr
-                end
-                e.headStroke.Color = skelColor
-            else
-                e.headRing.Visible = false
-            end
             drawSkeleton(e.bones, sp, skelColor)
             e._skeld = true
         else
-            e.headRing.Visible = false
             if e._skeld then hideSkeleton(e.bones); e._skeld = false end
         end
     else
-        e.headRing.Visible = false
         if e._skeld then hideSkeleton(e.bones); e._skeld = false end
     end
 end
