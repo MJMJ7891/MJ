@@ -92,12 +92,12 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
--- 恢复原版半透明深黑配色
+-- 提亮配色 & 真正半透明
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
 local BG_DARK = Color3.fromRGB(20, 24, 35)
-local PANEL_BG = Color3.fromRGB(24, 28, 38)
-local ELEM_BG = Color3.fromRGB(40, 48, 65)
+local PANEL_BG = Color3.fromRGB(25, 30, 42)
+local ELEM_BG = Color3.fromRGB(52, 62, 82)
 local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
 local SUB_TEXT_COLOR = Color3.fromRGB(170, 180, 200)
 
@@ -591,7 +591,7 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
         Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
         TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col }, row)
     local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(15,18,25) }, row)
+        BackgroundColor3=Color3.fromRGB(30, 35, 45) }, row)
     corner(track,2)
     local a0 = (initV-minV)/(maxV-minV)
     local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col }, track)
@@ -624,7 +624,7 @@ local function makeSwitch(page, y, label, key)
     new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
         Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR }, row)
     local toggle = new("Frame", { Size=UDim2.fromOffset(30,16), Position=UDim2.new(1,-40,0.5,-8),
-        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
+        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95) }, row)
     corner(toggle,8)
     local dot = new("Frame", { Size=UDim2.fromOffset(12,12),
         Position=CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6),
@@ -634,7 +634,7 @@ local function makeSwitch(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
     end)
 end
@@ -679,7 +679,7 @@ local function makeSwitchSmall(page, y, label, key)
         BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR }, row)
     local toggle = new("Frame", { Size = UDim2.fromOffset(26,14), Position = UDim2.new(1,-32,0.5,-7),
-        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
+        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95) }, row)
     corner(toggle, 7)
     local dot = new("Frame", { Size = UDim2.fromOffset(10,10),
         Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5),
@@ -689,7 +689,7 @@ local function makeSwitchSmall(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
     end)
     return row
@@ -718,12 +718,12 @@ local function buildUI()
     local wmGlow = new("UIStroke", {Color = ACCENT, Thickness = 1, Transparency = 0.5}, watermark)
     
     FovCircle = new("Frame", {Size=UDim2.fromOffset(CFG.fov*2,CFG.fov*2),
-        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=0.95,BackgroundColor3=Color3.new(0,0,0), ZIndex=5},GUI)
+        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,BackgroundColor3=Color3.new(0,0,0), ZIndex=5},GUI)
     corner(FovCircle,CFG.fov)
     stroke(FovCircle,Color3.fromRGB(255,255,255),1.5)
     
     SAFovCircle = new("Frame", {Size=UDim2.fromOffset(CFG["saFov"]*2,CFG["saFov"]*2),
-        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=0.95,
+        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,
         BackgroundColor3=Color3.new(0,0,0),Visible=false, ZIndex=5},GUI)
     corner(SAFovCircle,CFG["saFov"])
     stroke(SAFovCircle,Color3.fromRGB(190,120,255),1.5)
@@ -733,24 +733,24 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
-    -- 原版尺寸 320x280，半透明深黑
+    -- 面板透明度改为 0.45，呈现真正的半透明黑
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
-        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.05,Active=false,Draggable=false, ZIndex=2},GUI)
+        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
     local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1)
     pStroke.Transparency = 0.6
 
-    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(35, 42, 56),Active=true, ZIndex=3},panel)
+    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,Active=true, ZIndex=3},panel)
     corner(topBar,10)
     local topGrad = new("UIGradient", {
         Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(25, 30, 42)),
         Rotation = 90
     }, topBar)
     
-    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BorderSizePixel=0, ZIndex=2},topBar)
+    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,BorderSizePixel=0, ZIndex=2},topBar)
     
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
-        Text="堕落生存 | 宇智波",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
+        Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
         
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
         BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=4},topBar)
@@ -860,7 +860,6 @@ local function buildUI()
     makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
     makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
     
-    -- 改成 ScrollingFrame 解决溢出问题
     local npcBox = new("ScrollingFrame", {
         Size = UDim2.new(0, 110, 1, -40),
         Position = UDim2.fromOffset(202, 34),
@@ -967,11 +966,11 @@ local function buildUI()
             titleLab.Visible, minBtn.Visible, closeBtn.Visible = false, false, false
             miniBtn.Text = "绘制 "..tostring(DRW.n)
             miniBtn.Visible = true
-            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 0.62})
+            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 0.6})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 13)})
-            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.62})
+            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.6})
             savedPos = panel.Position
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.5})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.6})
             
             if SnowLayer then SnowLayer.Visible = false end
             
@@ -993,10 +992,10 @@ local function buildUI()
             miniBtn.Visible = false
             titleLab.Visible, minBtn.Visible, closeBtn.Visible = true, true, true
             setContentVisible(true)
-            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
+            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0.4})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
-            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.05})
+            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
             
             if SnowLayer then SnowLayer.Visible = true end
         end
@@ -1009,10 +1008,10 @@ local function buildUI()
             titleLab.Visible, minBtn.Visible, closeBtn.Visible = true, true, true
             minBtn.Text = "—"
             setContentVisible(true)
-            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
+            tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0.4})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
-            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.05})
+            tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
             
             if SnowLayer then SnowLayer.Visible = true end
         end
