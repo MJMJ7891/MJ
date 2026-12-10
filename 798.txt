@@ -92,7 +92,7 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
--- 纯色提亮配色
+-- 恢复原版半透明深黑配色
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
 local BG_DARK = Color3.fromRGB(20, 24, 35)
@@ -733,7 +733,7 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
-    -- 纯净无图面板，高对比度底色
+    -- 原版尺寸 320x280，半透明深黑
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
         BackgroundColor3=PANEL_BG,BackgroundTransparency=0.05,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
@@ -860,7 +860,19 @@ local function buildUI()
     makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
     makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
     
-    local npcBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3, Visible=false}, panel)
+    -- 改成 ScrollingFrame 解决溢出问题
+    local npcBox = new("ScrollingFrame", {
+        Size = UDim2.new(0, 110, 1, -40),
+        Position = UDim2.fromOffset(202, 34),
+        BackgroundTransparency = 1,
+        ZIndex = 3, Visible = false,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = ACCENT,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y
+    }, panel)
+    
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
@@ -877,7 +889,7 @@ local function buildUI()
         {"只显示Boss", "npc".."BossOnly"}, {"Boss优先自瞄", "npc".."BossAim"}
     }) do
         makeSwitchSmall(npcBox, NY, pr[1], pr[2])
-        NY = NY + 22
+        NY = NY + 26
     end
 
     local tabs = {}
@@ -1306,7 +1318,6 @@ local function getScreenBoundingBox(ch)
     local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
     if not (head and root) then return nil end
 
-    -- 重新精调框体上下界，确保包裹更严
     local topPos = head.Position + Vector3.new(0, 0.5, 0)
     local botPos = root.Position - Vector3.new(0, 2.6, 0)
     
@@ -1317,7 +1328,7 @@ local function getScreenBoundingBox(ch)
         local minY = math.min(spTop.Y, spBot.Y)
         local maxY = math.max(spTop.Y, spBot.Y)
         local height = maxY - minY
-        local width = height * 0.42 -- 收紧宽高比，完美贴合
+        local width = height * 0.42 
         local cx = (spTop.X + spBot.X) / 2
         
         local minX = cx - width / 2
