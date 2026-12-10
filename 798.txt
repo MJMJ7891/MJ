@@ -16,8 +16,6 @@ local function safeGlobal(name)
     return nil
 end
 
-local hookfunction = safeGlobal("hookfunction")
-
 local function guiParent()
     local hiddenGui = nil
     pcall(function()
@@ -71,11 +69,6 @@ CFG["saTracer"]    = true
 CFG["saNPC"]       = false
 CFG["saFov"]       = 130
 CFG["saChance"]    = 100
-CFG["saDamage"]     = false
-CFG["saDamageVal"]  = 35
-CFG["saDamageRate"] = 5
-CFG["saDmgRange"]   = true
-CFG["saDmgJitter"]  = true
 CFG["ballSize"]    = 38
 CFG["smooth"]      = 20
 CFG["pred"]        = 0
@@ -99,13 +92,14 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
+-- 纯色提亮配色
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
-local BG_DARK = Color3.fromRGB(24, 28, 38)
-local PANEL_BG = Color3.fromRGB(35, 42, 56)
-local ELEM_BG = Color3.fromRGB(55, 65, 85)
-local TEXT_COLOR = Color3.fromRGB(245, 248, 255)
-local SUB_TEXT_COLOR = Color3.fromRGB(180, 190, 210)
+local BG_DARK = Color3.fromRGB(20, 24, 35)
+local PANEL_BG = Color3.fromRGB(24, 28, 38)
+local ELEM_BG = Color3.fromRGB(40, 48, 65)
+local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
+local SUB_TEXT_COLOR = Color3.fromRGB(170, 180, 200)
 
 local WEAPON_CN = {
     ["rock"]="石头", ["stone"]="石头", ["boulder"]="大石头", ["bone"]="骨头",
@@ -570,16 +564,6 @@ local function uninstallSAHooks()
     end
 end
 
-local function delayed(sec, fn)
-    if task and task.delay then
-        task.delay(sec, fn)
-    elseif delay then
-        delay(sec, fn)
-    else
-        pcall(fn)
-    end
-end
-
 local tabCol, contentBox
 
 local function applySAFov()
@@ -607,7 +591,7 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
         Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
         TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col }, row)
     local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(20,24,32) }, row)
+        BackgroundColor3=Color3.fromRGB(15,18,25) }, row)
     corner(track,2)
     local a0 = (initV-minV)/(maxV-minV)
     local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col }, track)
@@ -640,7 +624,7 @@ local function makeSwitch(page, y, label, key)
     new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
         Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR }, row)
     local toggle = new("Frame", { Size=UDim2.fromOffset(30,16), Position=UDim2.new(1,-40,0.5,-8),
-        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70,75,90) }, row)
+        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
     corner(toggle,8)
     local dot = new("Frame", { Size=UDim2.fromOffset(12,12),
         Position=CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6),
@@ -650,7 +634,7 @@ local function makeSwitch(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
     end)
 end
@@ -695,7 +679,7 @@ local function makeSwitchSmall(page, y, label, key)
         BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR }, row)
     local toggle = new("Frame", { Size = UDim2.fromOffset(26,14), Position = UDim2.new(1,-32,0.5,-7),
-        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90) }, row)
+        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
     corner(toggle, 7)
     local dot = new("Frame", { Size = UDim2.fromOffset(10,10),
         Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5),
@@ -705,7 +689,7 @@ local function makeSwitchSmall(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
     end)
     return row
@@ -749,42 +733,21 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
+    -- 纯净无图面板，高对比度底色
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
-        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.3,Active=false,Draggable=false, ZIndex=2},GUI)
+        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.05,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
-    
-    local bgImage = new("ImageLabel", {
-        Size = UDim2.new(1, 0, 1, 0),
-        BackgroundTransparency = 1,
-        Image = "rbxassetid://11561894543", -- 换了高可用的图，如未加载请自己找图替换
-        ScaleType = Enum.ScaleType.Crop,
-        ZIndex = 1,
-        ImageTransparency = 0.4
-    }, panel)
-    corner(bgImage, 10)
-    
-    -- 加一层渐变遮罩防止背景花哨影响文字
-    local bgMask = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1}, panel)
-    corner(bgMask, 10)
-    local maskGrad = new("UIGradient", {
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.6),
-            NumberSequenceKeypoint.new(0.5, 0.3),
-            NumberSequenceKeypoint.new(1, 0.6)
-        })
-    }, bgMask)
+    local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1)
+    pStroke.Transparency = 0.6
 
-    local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1.5)
-    pStroke.Transparency = 0.4
-
-    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(45, 52, 70),Active=true, ZIndex=3},panel)
+    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(35, 42, 56),Active=true, ZIndex=3},panel)
     corner(topBar,10)
     local topGrad = new("UIGradient", {
-        Color = ColorSequence.new(Color3.fromRGB(60, 70, 95), Color3.fromRGB(30, 36, 48)),
+        Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(25, 30, 42)),
         Rotation = 90
     }, topBar)
     
-    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(45, 52, 70),BorderSizePixel=0, ZIndex=2},topBar)
+    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BorderSizePixel=0, ZIndex=2},topBar)
     
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
         Text="堕落生存 | 宇智波",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
@@ -875,17 +838,6 @@ local function buildUI()
         function(v) CFG["saFov"] = v; applySAFov() end)
     makeSlider(pages.sa, 270, "命中率%", 0, 100, CFG["saChance"], SA_C,
         function(v) CFG["saChance"] = v end)
-    
-    makeSwitch(pages.sa, 316, "直接伤害",   "saDamage")
-    makeSwitch(pages.sa, 348, "距离校验",   "saDmgRange")
-    makeSwitch(pages.sa, 380, "伤害抖动",   "saDmgJitter")
-    makeSlider(pages.sa, 412, "伤害值",     1, 200, CFG["saDamageVal"], SA_C,
-        function(v) CFG["saDamageVal"] = v end)
-    makeSlider(pages.sa, 458, "触发频率/秒", 1, 20, CFG["saDamageRate"], SA_C,
-        function(v) CFG["saDamageRate"] = v end)
-    new("TextLabel", {Size=UDim2.new(1,0,0,12),Position=UDim2.fromOffset(2,502),BackgroundTransparency=1,
-        Text="复制真实开火包 · 只换目标",Font=Enum.Font.Gotham,TextSize=9,
-        TextColor3=SUB_TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left},pages.sa)
 
     makeSwitchSmall(pages.item, 0, "物资总开关", "item".."ESP")
     local iy = 26
@@ -896,7 +848,7 @@ local function buildUI()
     
     local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
-        BackgroundColor3=Color3.fromRGB(80, 90, 120), BackgroundTransparency=0.45, BorderSizePixel=0}, feelBox)
+        BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="手感",
         Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
@@ -910,7 +862,7 @@ local function buildUI()
     
     local npcBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3, Visible=false}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
-        BackgroundColor3=Color3.fromRGB(80, 90, 120), BackgroundTransparency=0.45, BorderSizePixel=0}, npcBox)
+        BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
         Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
@@ -1032,7 +984,7 @@ local function buildUI()
             tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.3})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.05})
             
             if SnowLayer then SnowLayer.Visible = true end
         end
@@ -1048,7 +1000,7 @@ local function buildUI()
             tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.3})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.05})
             
             if SnowLayer then SnowLayer.Visible = true end
         end
@@ -1354,8 +1306,9 @@ local function getScreenBoundingBox(ch)
     local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
     if not (head and root) then return nil end
 
-    local topPos = head.Position + Vector3.new(0, 0.3, 0)
-    local botPos = root.Position - Vector3.new(0, 2.2, 0)
+    -- 重新精调框体上下界，确保包裹更严
+    local topPos = head.Position + Vector3.new(0, 0.5, 0)
+    local botPos = root.Position - Vector3.new(0, 2.6, 0)
     
     local spTop, onTop = cam:WorldToViewportPoint(topPos)
     local spBot, onBot = cam:WorldToViewportPoint(botPos)
@@ -1364,7 +1317,7 @@ local function getScreenBoundingBox(ch)
         local minY = math.min(spTop.Y, spBot.Y)
         local maxY = math.max(spTop.Y, spBot.Y)
         local height = maxY - minY
-        local width = height * 0.48
+        local width = height * 0.42 -- 收紧宽高比，完美贴合
         local cx = (spTop.X + spBot.X) / 2
         
         local minX = cx - width / 2
@@ -1485,94 +1438,6 @@ local function saPanic()
     end
 end
 
-local dmgTemplates = {}
-local DMG_TTL = 6.0
-local DMG_NAME_HINTS = {"damage","hit","attack","deal","hurt","combat","dmg","slash","shoot","fire","kill","take"}
-local saDmgAcc = 0
-
-local function isDmgRemoteName(n)
-    local ln = string.lower(n or "")
-    for _, kw in ipairs(DMG_NAME_HINTS) do
-        if ln:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function recordDmgTemplate(self, args)
-    if not self or typeof(self) ~= "Instance" then return end
-    if not (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then return end
-    if not isDmgRemoteName(self.Name) then return end
-    local tpl = {}
-    for i = 1, #args do tpl[i] = typeof(args[i]) end
-    dmgTemplates[self] = { args = args, tpl = tpl, t = os.clock() }
-end
-
-local function pruneDmgTemplates()
-    local now = os.clock()
-    for rmt, rec in pairs(dmgTemplates) do
-        if now - rec.t > DMG_TTL or not rmt.Parent then
-            dmgTemplates[rmt] = nil
-        end
-    end
-end
-
-local function buildDmgArgs(rec, targetPart, targetChar)
-    local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-    local out = {}
-    local lastNumIdx = nil
-    for i = 1, #rec.args do
-        local v, t = rec.args[i], rec.tpl[i]
-        if t == "Instance" then
-            if v and (v:IsA("BasePart") or v:IsA("Humanoid") or v:IsA("Model")) then
-                if v:IsA("Humanoid") and targetHum then out[i] = targetHum
-                else out[i] = targetPart end
-            else
-                out[i] = v
-            end
-        elseif t == "Vector3" then
-            out[i] = targetPart.Position
-        elseif t == "CFrame" then
-            out[i] = targetPart.CFrame
-        else
-            out[i] = v
-            if t == "number" then lastNumIdx = i end
-        end
-    end
-    if CFG["saDmgJitter"] and lastNumIdx then
-        local base = CFG["saDamageVal"]
-        local jit = 1 + (math.random() - 0.5) * 0.3
-        out[lastNumIdx] = math.floor(base * jit + 0.5)
-    end
-    return out
-end
-
-local saDmgLastFire = 0
-
-local function fireDamageNow(targetPart)
-    if not targetPart or not targetPart.Parent then return end
-    local targetChar = targetPart:FindFirstAncestorWhichIsA("Model")
-    if not targetChar or not targetChar:FindFirstChildOfClass("Humanoid") then return end
-    local now = os.clock()
-    if now - saDmgLastFire < 0.05 then return end
-    local lpChar = lp.Character
-    local lpRoot = lpChar and (lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Torso"))
-    if CFG["saDmgRange"] and lpRoot then
-        if (lpRoot.Position - targetPart.Position).Magnitude > 100 then return end
-    end
-    pruneDmgTemplates()
-    local fires = 0
-    for rmt, rec in pairs(dmgTemplates) do
-        if rmt.Parent and fires < 3 then
-            local args = buildDmgArgs(rec, targetPart, targetChar)
-            pcall(function()
-                if rmt:IsA("RemoteEvent") then rmt:FireServer(table.unpack(args)) end
-            end)
-            fires = fires + 1
-        end
-    end
-    if fires > 0 then saDmgLastFire = now end
-end
-
 installSAHooks = function()
     local hookmetamethod     = safeGlobal("hookmetamethod")
     local newcclosure        = safeGlobal("newcclosure")
@@ -1602,11 +1467,6 @@ installSAHooks = function()
         local oldNamecall
         oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(...)
             local method = getnamecallmethod()
-            if CFG["saDamage"] and method == "FireServer" and not checkcaller() then
-                local self = ...
-                local okL = pcall(recordDmgTemplate, self, {select(2, ...)})
-                if not okL then saPanic() end
-            end
             local part = currentSAPart
             if not CFG["saOn"] or not part or not part.Parent then return oldNamecall(...) end
             if not SA_METHODS[method] or checkcaller() then return oldNamecall(...) end
@@ -2085,7 +1945,7 @@ bind(RS.RenderStepped:Connect(function(dt)
             aimPos = aimPos + v * (CFG.pred / 1000)
         end
         local alpha = 1 - (CFG.smooth / 100) * 0.97
-        cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
+        cam.CFrame = cam.CFrame:Lerp(CFG.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
         if CFG.recoil > 0 then
             local maxR = (CFG.recoil / 100) * 0.12
             recoilAcc = math.min(recoilAcc + dt * maxR * 2.2, maxR)
@@ -2123,17 +1983,6 @@ bind(RS.RenderStepped:Connect(function(dt)
         uninstallSAHooks()
     end
     currentSAPart = CFG["saOn"] and pickSilentTarget() or nil
-    if CFG["saDamage"] and currentSAPart and SA_READY then
-        local interval = 1 / math.max(CFG["saDamageRate"], 1)
-        local jitter = 0.75 + math.random() * 0.5
-        saDmgAcc = saDmgAcc + dt
-        if saDmgAcc >= interval * jitter then
-            saDmgAcc = 0
-            fireDamageNow(currentSAPart)
-        end
-    else
-        saDmgAcc = 0
-    end
     local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
     for i = 1, #balls do
         local b = balls[i]
