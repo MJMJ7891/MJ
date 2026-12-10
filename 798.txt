@@ -99,7 +99,6 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
--- 提亮后的配色
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
 local BG_DARK = Color3.fromRGB(24, 28, 38)
@@ -754,17 +753,27 @@ local function buildUI()
         BackgroundColor3=PANEL_BG,BackgroundTransparency=0.3,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
     
-    -- 替换为佐助轮回眼背景图
     local bgImage = new("ImageLabel", {
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
-        Image = "rbxassetid://7782158020",
+        Image = "rbxassetid://11561894543", -- 换了高可用的图，如未加载请自己找图替换
         ScaleType = Enum.ScaleType.Crop,
         ZIndex = 1,
-        ImageTransparency = 0.6
+        ImageTransparency = 0.4
     }, panel)
     corner(bgImage, 10)
     
+    -- 加一层渐变遮罩防止背景花哨影响文字
+    local bgMask = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, ZIndex = 1}, panel)
+    corner(bgMask, 10)
+    local maskGrad = new("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.6),
+            NumberSequenceKeypoint.new(0.5, 0.3),
+            NumberSequenceKeypoint.new(1, 0.6)
+        })
+    }, bgMask)
+
     local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1.5)
     pStroke.Transparency = 0.4
 
