@@ -50,6 +50,7 @@ CFG["show".."Fov"]     = true
 CFG["aim".."Visible"]  = true
 CFG["show".."Ball"]    = true
 CFG["hide".."BallUI"]  = false
+CFG["showSnow"]        = true
 CFG["npc".."Master"]   = true
 CFG["npc".."ESP"]      = false
 CFG["npc".."Aim"]      = false
@@ -98,14 +99,14 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
--- 优化后的配色
-local ACCENT = Color3.fromRGB(100, 150, 255)
+-- 提亮后的配色
+local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
-local BG_DARK = Color3.fromRGB(12, 14, 20)
-local PANEL_BG = Color3.fromRGB(18, 22, 30)
-local ELEM_BG = Color3.fromRGB(28, 34, 45)
-local TEXT_COLOR = Color3.fromRGB(240, 245, 255)
-local SUB_TEXT_COLOR = Color3.fromRGB(150, 160, 180)
+local BG_DARK = Color3.fromRGB(24, 28, 38)
+local PANEL_BG = Color3.fromRGB(35, 42, 56)
+local ELEM_BG = Color3.fromRGB(55, 65, 85)
+local TEXT_COLOR = Color3.fromRGB(245, 248, 255)
+local SUB_TEXT_COLOR = Color3.fromRGB(180, 190, 210)
 
 local WEAPON_CN = {
     ["rock"]="石头", ["stone"]="石头", ["boulder"]="大石头", ["bone"]="骨头",
@@ -279,7 +280,6 @@ local function isBossName(name)
 end
 
 if _G[randGlobalKey] then pcall(_G[randGlobalKey]) end
-
 local GUI, DEAD = nil, false
 local cons = {}
 local function bind(c) table.insert(cons, c); return c end
@@ -421,13 +421,12 @@ local balls, sliders = {}, {}
 local activeSlider, activeSliderTouch = nil, nil
 local isMin = false
 
--- 雪花系统变量
 local SnowLayer = nil
 local SnowFlakes = {}
 local SnowAccum = 0
 
 local function updateSnow(dt)
-    if not SnowLayer then return end
+    if not SnowLayer or isMin then return end
     SnowAccum = SnowAccum + dt
     if SnowAccum > 0.1 and #SnowFlakes < 60 then
         SnowAccum = 0
@@ -488,7 +487,7 @@ local function makeBall(caption, col, xs, ys, order)
     local g = new("ScreenGui", { Name = randBallPrefix.."_"..caption, ResetOnSpawn = false, DisplayOrder = order, IgnoreGuiInset = true }, guiParent())
     local btn = new("TextButton", {
         Size = UDim2.fromOffset(CFG.ballSize, CFG.ballSize), Position = UDim2.new(xs, 0, ys, 0),
-        BackgroundColor3 = Color3.fromRGB(18, 22, 30), BackgroundTransparency = 0.15,
+        BackgroundColor3 = Color3.fromRGB(28, 34, 48), BackgroundTransparency = 0.15,
         Text = caption, TextColor3 = Color3.new(1,1,1),
         Font = Enum.Font.GothamBold, TextSize = 11, Active = true, Selectable = false,
     }, g)
@@ -497,11 +496,11 @@ local function makeBall(caption, col, xs, ys, order)
     st.Transparency = 0.1
     
     local grad = new("UIGradient", {
-        Color = ColorSequence.new(Color3.fromRGB(60, 70, 95), Color3.fromRGB(20, 25, 35)),
+        Color = ColorSequence.new(Color3.fromRGB(80, 90, 120), Color3.fromRGB(25, 30, 42)),
         Rotation = 45
     }, btn)
     
-    local hl = new("Frame", {Size=UDim2.new(1,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.9, ZIndex=2}, btn)
+    local hl = new("Frame", {Size=UDim2.new(1,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.85, ZIndex=2}, btn)
     corner(hl, 20)
     
     local rec = { btn = btn, gui = g, caption = caption, pressed = false, touch = nil,
@@ -609,7 +608,7 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
         Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
         TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col }, row)
     local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(15,17,22) }, row)
+        BackgroundColor3=Color3.fromRGB(20,24,32) }, row)
     corner(track,2)
     local a0 = (initV-minV)/(maxV-minV)
     local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col }, track)
@@ -642,7 +641,7 @@ local function makeSwitch(page, y, label, key)
     new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
         Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR }, row)
     local toggle = new("Frame", { Size=UDim2.fromOffset(30,16), Position=UDim2.new(1,-40,0.5,-8),
-        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
+        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70,75,90) }, row)
     corner(toggle,8)
     local dot = new("Frame", { Size=UDim2.fromOffset(12,12),
         Position=CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6),
@@ -652,7 +651,7 @@ local function makeSwitch(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
     end)
 end
@@ -697,7 +696,7 @@ local function makeSwitchSmall(page, y, label, key)
         BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = 10,
         TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR }, row)
     local toggle = new("Frame", { Size = UDim2.fromOffset(26,14), Position = UDim2.new(1,-32,0.5,-7),
-        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80) }, row)
+        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90) }, row)
     corner(toggle, 7)
     local dot = new("Frame", { Size = UDim2.fromOffset(10,10),
         Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5),
@@ -707,7 +706,7 @@ local function makeSwitchSmall(page, y, label, key)
     btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
-        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(60,65,80)})
+        tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70,75,90)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
     end)
     return row
@@ -719,7 +718,6 @@ local destroySkeleton
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
     
-    -- 雪花层
     SnowLayer = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Active = false, ZIndex = 10}, GUI)
     
     local watermark = new("TextLabel",{
@@ -752,37 +750,35 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
-    -- 优化后的主面板，磨砂玻璃背景
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
-        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.15,Active=false,Draggable=false, ZIndex=2},GUI)
+        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.3,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
     
-    -- 背景图，需要你自己上传图片替换 ID
+    -- 替换为佐助轮回眼背景图
     local bgImage = new("ImageLabel", {
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
-        Image = "rbxassetid://YOUR_IMAGE_ID", -- 替换这里
+        Image = "rbxassetid://7782158020",
         ScaleType = Enum.ScaleType.Crop,
         ZIndex = 1,
-        ImageTransparency = 0.75 -- 背景图透明度，0 最清晰，1 全透明
+        ImageTransparency = 0.6
     }, panel)
     corner(bgImage, 10)
     
-    local pStroke = stroke(panel, ACCENT, 1.5)
-    pStroke.Transparency = 0.6
+    local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1.5)
+    pStroke.Transparency = 0.4
 
-    -- 顶栏渐变
-    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(28, 32, 42),Active=true, ZIndex=3},panel)
+    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(45, 52, 70),Active=true, ZIndex=3},panel)
     corner(topBar,10)
     local topGrad = new("UIGradient", {
-        Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(20, 24, 32)),
+        Color = ColorSequence.new(Color3.fromRGB(60, 70, 95), Color3.fromRGB(30, 36, 48)),
         Rotation = 90
     }, topBar)
     
-    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(30, 35, 45),BorderSizePixel=0, ZIndex=2},topBar)
+    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(45, 52, 70),BorderSizePixel=0, ZIndex=2},topBar)
     
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
-        Text="堕落生存 | 辅助",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
+        Text="堕落生存 | 宇智波",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
         
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
         BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=4},topBar)
@@ -891,7 +887,7 @@ local function buildUI()
     
     local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
-        BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.45, BorderSizePixel=0}, feelBox)
+        BackgroundColor3=Color3.fromRGB(80, 90, 120), BackgroundTransparency=0.45, BorderSizePixel=0}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="手感",
         Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
@@ -905,7 +901,7 @@ local function buildUI()
     
     local npcBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3, Visible=false}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
-        BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.45, BorderSizePixel=0}, npcBox)
+        BackgroundColor3=Color3.fromRGB(80, 90, 120), BackgroundTransparency=0.45, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
         Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
@@ -1002,7 +998,10 @@ local function buildUI()
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 13)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.62})
             savedPos = panel.Position
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.62})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.5})
+            
+            if SnowLayer then SnowLayer.Visible = false end
+            
             task.delay(0.2, function()
                 if isMin then setContentVisible(false) end
             end)
@@ -1024,7 +1023,9 @@ local function buildUI()
             tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.15})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.3})
+            
+            if SnowLayer then SnowLayer.Visible = true end
         end
     end)
     
@@ -1038,7 +1039,9 @@ local function buildUI()
             tw(topBar, TWEEN_UI, {Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 0})
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0})
-            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.15})
+            tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.3})
+            
+            if SnowLayer then SnowLayer.Visible = true end
         end
     end)
     
@@ -1342,8 +1345,8 @@ local function getScreenBoundingBox(ch)
     local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
     if not (head and root) then return nil end
 
-    local topPos = head.Position + Vector3.new(0, 0.5, 0)
-    local botPos = root.Position - Vector3.new(0, 2.5, 0)
+    local topPos = head.Position + Vector3.new(0, 0.3, 0)
+    local botPos = root.Position - Vector3.new(0, 2.2, 0)
     
     local spTop, onTop = cam:WorldToViewportPoint(topPos)
     local spBot, onBot = cam:WorldToViewportPoint(botPos)
@@ -1352,7 +1355,7 @@ local function getScreenBoundingBox(ch)
         local minY = math.min(spTop.Y, spBot.Y)
         local maxY = math.max(spTop.Y, spBot.Y)
         local height = maxY - minY
-        local width = height * 0.65
+        local width = height * 0.48
         local cx = (spTop.X + spBot.X) / 2
         
         local minX = cx - width / 2
@@ -2048,7 +2051,6 @@ end
 bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
     
-    -- 雪花更新
     updateSnow(dt)
     
     local curCam = workspace.CurrentCamera
