@@ -92,6 +92,7 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
+-- 提亮配色 & 真正半透明
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
 local BG_DARK = Color3.fromRGB(20, 24, 35)
@@ -630,15 +631,12 @@ local function makeSwitch(page, y, label, key)
         BackgroundColor3=Color3.new(1,1,1) }, toggle)
     corner(dot,6)
     local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="" }, row)
-    
-    local function toggleSwitch()
+    btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
-    end
-    btn.MouseButton1Click:Connect(toggleSwitch)
-    btn.TouchTap:Connect(toggleSwitch)
+    end)
 end
 
 local ITEM_CATS = {
@@ -688,15 +686,12 @@ local function makeSwitchSmall(page, y, label, key)
         BackgroundColor3 = Color3.new(1,1,1) }, toggle)
     corner(dot, 5)
     local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "" }, row)
-    
-    local function toggleSwitch()
+    btn.MouseButton1Click:Connect(function()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
-    end
-    btn.MouseButton1Click:Connect(toggleSwitch)
-    btn.TouchTap:Connect(toggleSwitch)
+    end)
     return row
 end
 
@@ -738,6 +733,7 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
+    -- 面板透明度改为 0.45，呈现真正的半透明黑
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
         BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
@@ -772,13 +768,6 @@ local function buildUI()
     local dragging, dragStart, startPos = false, nil, nil
     topBar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-            local mPos = input.Position
-            local function inBtn(btn)
-                local ap, as = btn.AbsolutePosition, btn.AbsoluteSize
-                return mPos.X >= ap.X and mPos.X <= ap.X + as.X and mPos.Y >= ap.Y and mPos.Y <= ap.Y + as.Y
-            end
-            if inBtn(minBtn) or inBtn(closeBtn) then return end
-            
             dragging, dragStart, startPos = true, input.Position, panel.Position
         end
     end)
@@ -946,12 +935,10 @@ local function buildUI()
         tbSt.Transparency = 0
         tabStrokes[k] = tbSt
         tabs[k]=btn
-        local function onTab()
+        btn.MouseButton1Click:Connect(function()
             if isMin then return end
             selectTab(k)
-        end
-        btn.MouseButton1Click:Connect(onTab)
-        btn.TouchTap:Connect(onTab)
+        end)
         ti=ti+1
     end
     selectTab("draw")
@@ -973,7 +960,7 @@ local function buildUI()
         npcBox.Visible = v and currentTab == "draw"
     end
     
-    local function onMin()
+    minBtn.MouseButton1Click:Connect(function()
         isMin = not isMin
         if isMin then
             titleLab.Visible, minBtn.Visible, closeBtn.Visible = false, false, false
@@ -1012,10 +999,9 @@ local function buildUI()
             
             if SnowLayer then SnowLayer.Visible = true end
         end
-    end
-    minBtn.MouseButton1Click:Connect(onMin)
+    end)
     
-    local function onMini()
+    miniBtn.MouseButton1Click:Connect(function()
         if isMin then
             isMin = false
             miniBtn.Visible = false
@@ -1029,10 +1015,9 @@ local function buildUI()
             
             if SnowLayer then SnowLayer.Visible = true end
         end
-    end
-    miniBtn.MouseButton1Click:Connect(onMini)
+    end)
     
-    local function onClose()
+    closeBtn.MouseButton1Click:Connect(function()
         for i = 1, #BONE_LIST do
             pcall(function() destroySkeleton(BONE_LIST[i]) end)
         end
@@ -1044,8 +1029,7 @@ local function buildUI()
         if GUI then GUI:Destroy() end
         for _,b in ipairs(balls) do if b.gui then b.gui:Destroy() end end
         DEAD = true
-    end
-    closeBtn.MouseButton1Click:Connect(onClose)
+    end)
 end
 
 bind(UIS.TouchStarted:Connect(function(input)
