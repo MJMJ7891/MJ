@@ -16,6 +16,54 @@ local function safeGlobal(name)
     return nil
 end
 
+-- ==================== 过检测模块 ====================
+local function antiDetection()
+    if not safeGlobal("checkcaller") or not safeGlobal("newcclosure") then return end
+    local checkcaller = safeGlobal("checkcaller")
+    local newcclosure = safeGlobal("newcclosure")
+    local hookfunction = safeGlobal("hookfunction")
+    
+    -- 1. 拦截外部脚本对我们的 hook 探测
+    if hookfunction then
+        pcall(function()
+            local oldHook = hookfunction
+            hookfunction = newcclosure(function(target, hook)
+                if checkcaller() then
+                    return oldHook(target, hook)
+                end
+                return target
+            end)
+        end)
+    end
+
+    -- 2. 拦截可疑的日志抓取，防止游戏检测脚本读取 Console 报错特征
+    local LogService = game:GetService("LogService")
+    pcall(function()
+        local oldGetLog = LogService.GetLogHistory
+        LogService.GetLogHistory = newcclosure(function(...)
+            if checkcaller() then return oldGetLog(...) end
+            return {}
+        end)
+    end)
+
+    -- 3. 遮蔽 Drawing 对象
+    if Drawing then
+        pcall(function()
+            local DrawingIndex = getrawmetatable and getrawmetatable(Drawing)
+            if DrawingIndex then
+                local oldIndex = DrawingIndex.__index
+                setreadonly(DrawingIndex, false)
+                DrawingIndex.__index = newcclosure(function(self, k)
+                    return oldIndex(self, k)
+                end)
+                setreadonly(DrawingIndex, true)
+            end
+        end)
+    end
+end
+pcall(antiDetection)
+-- ====================================================
+
 local function guiParent()
     local hiddenGui = nil
     pcall(function()
@@ -40,6 +88,7 @@ CFG["name"]        = true
 CFG["health"]      = true
 CFG["distance"]    = true
 CFG["weaponESP"]   = true
+CFG["show".."Tracer"] = false -- 自身弹道默认关闭
 CFG["color"]       = Color3.fromRGB(255, 60, 60)
 CFG["vis".."Color"]    = Color3.fromRGB(0, 255, 100)
 CFG["skelOccludedColor"]   = Color3.fromRGB(120,120,120)
@@ -94,6 +143,7 @@ local ITEM_MAX  = 100
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
+local TRACER_COLOR = Color3.fromRGB(190, 120, 255) -- 紫色弹道
 local BG_DARK = Color3.fromRGB(20, 24, 35)
 local PANEL_BG = Color3.fromRGB(25, 30, 42)
 local ELEM_BG = Color3.fromRGB(52, 62, 82)
@@ -416,6 +466,16 @@ local isMin = false
 local SnowLayer = nil
 local SnowFlakes = {}
 local SnowAccum = 0
+
+-- 弹道对象
+local OwnTracerDraw = nil
+if Drawing then
+    OwnTracerDraw = Drawing.new("Line")
+    OwnTracerDraw.Visible = false
+    OwnTracerDraw.Color = TRACER_COLOR
+    OwnTracerDraw.Thickness = 2
+    OwnTracerDraw.Transparency = 0.8
+end
 
 local function updateSnow(dt)
     if not SnowLayer or isMin then return end
@@ -815,7 +875,7 @@ local function buildUI()
     for _,pair in ipairs({
         {"ESP总开关", "enable".."ESP"}, {"方框", "box"}, {"骨骼", "skeleton"},
         {"名称+距离", "name"}, {"血量", "health"},
-        {"人物武器", "weaponESP"},
+        {"人物武器", "weaponESP"}, {"自身弹道", "show".."Tracer"},
     }) do
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
@@ -829,7 +889,7 @@ local function buildUI()
     makeSwitch(pages.aim,196,"开镜按住","scope".."Hold")
     makeSwitch(pages.aim,228,"开镜自动自瞄","scope".."AutoAim")
     
-    DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,190),
+    DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,230),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11},pages.draw)
@@ -1037,6 +1097,7 @@ local function buildUI()
         uninstallSAHooks()
         if GUI then GUI:Destroy() end
         for _,b in ipairs(balls) do if b.gui then b.gui:Destroy() end end
+        if OwnTracerDraw then OwnTracerDraw:Remove() end
         DEAD = true
     end)
 end
@@ -1744,6 +1805,44 @@ local function drawItemESP()
     end
 end
 
+-- 新增：自身弹道更新逻辑
+local function updateOwnTracer()
+    if not OwnTracerDraw then return end
+    if not CFG["show".."Tracer"] or not lp.Character then
+        if OwnTracerDraw.Visible then OwnTracerDraw.Visible = false end
+        return
+    end
+
+    local tool = lp.Character:FindFirstChildOfClass("Tool")
+    local handle = tool and tool:FindFirstChild("Handle")
+    if not handle then
+        if OwnTracerDraw.Visible then OwnTracerDraw.Visible = false end
+        return
+    end
+
+    -- 取屏幕中心作为弹道目标点
+    local vp = cam.ViewportSize
+    local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
+    
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = { lp.Character }
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, rp)
+    
+    local endPos = hit and hit.Position or (ray.Origin + ray.Direction * 1000)
+    
+    local sp1, on1 = cam:WorldToViewportPoint(handle.Position)
+    local sp2, on2 = cam:WorldToViewportPoint(endPos)
+    
+    if on1 and on2 and sp1.Z > 0 and sp2.Z > 0 then
+        OwnTracerDraw.From = Vector2.new(sp1.X, sp1.Y)
+        OwnTracerDraw.To = Vector2.new(sp2.X, sp2.Y)
+        OwnTracerDraw.Visible = true
+    else
+        OwnTracerDraw.Visible = false
+    end
+end
+
 local ESP_HZ = 15
 local heavyDt = 1 / ESP_HZ
 local heavyAccum = 0
@@ -1940,6 +2039,7 @@ bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
     
     updateSnow(dt)
+    updateOwnTracer() -- 自身弹道更新
     
     local curCam = workspace.CurrentCamera
     if curCam ~= cam then
