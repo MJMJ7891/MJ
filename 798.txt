@@ -92,7 +92,6 @@ CFG["item".."Food"]    = false
 local FOV_MIN, FOV_MAX = 30, 400
 local ITEM_MAX  = 100
 
--- 提亮配色 & 真正半透明
 local ACCENT = Color3.fromRGB(100, 160, 255)
 local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
 local BG_DARK = Color3.fromRGB(20, 24, 35)
@@ -433,8 +432,9 @@ local function updateSnow(dt)
             Font = Enum.Font.GothamBold,
             TextScaled = true,
             Position = UDim2.new(math.random(), 0, -0.1, 0),
-            ZIndex = 50,
-            Active = false
+            ZIndex = 2,
+            Active = false,
+            Selectable = false
         }, SnowLayer)
         table.insert(SnowFlakes, {
             obj = flake,
@@ -580,26 +580,25 @@ local function applyFov()
     if c then c.CornerRadius = UDim.new(0, CFG.fov) end
 end
 
--- [FIX] row ZIndex=3, track ZIndex=4, knob ZIndex=5, 保证不被父容器吃掉触摸
 local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
     local row = new("Frame", { Size = UDim2.new(1,0,0,36), Position = UDim2.fromOffset(0,y),
-        BackgroundColor3 = ELEM_BG, ZIndex = 3 }, page)
+        BackgroundColor3 = ELEM_BG, ZIndex = 11 }, page)
     corner(row,6)
     new("TextLabel", { Size = UDim2.new(1,-50,0,14), Position = UDim2.fromOffset(8,4), BackgroundTransparency=1,
         Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left,
-        TextColor3=TEXT_COLOR, ZIndex = 3 }, row)
+        TextColor3=TEXT_COLOR, ZIndex = 11 }, row)
     local valLbl = new("TextLabel", { Size=UDim2.fromOffset(44,14), Position=UDim2.new(1,-46,0,4), BackgroundTransparency=1,
         Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
-        TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col, ZIndex = 3 }, row)
+        TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col, ZIndex = 11 }, row)
     local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(30, 35, 45), ZIndex = 4 }, row)
+        BackgroundColor3=Color3.fromRGB(30, 35, 45), ZIndex = 11 }, row)
     corner(track,2)
     local a0 = (initV-minV)/(maxV-minV)
-    local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col, ZIndex = 4 }, track)
+    local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col, ZIndex = 11 }, track)
     corner(fill,2)
     local fillGrad = new("UIGradient", {Color = ColorSequence.new(col, Color3.fromRGB(150, 200, 255)), Rotation = 0}, fill)
     local knob = new("Frame", { Size=UDim2.fromOffset(10,10), AnchorPoint=Vector2.new(0.5,0.5),
-        Position=UDim2.new(a0,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), ZIndex=5 }, track)
+        Position=UDim2.new(a0,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), ZIndex=12 }, track)
     corner(knob,5)
     stroke(knob,Color3.fromRGB(20,22,30),1)
     local rec = { track=track, page=page }
@@ -618,29 +617,27 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
     return rec
 end
 
--- [FIX] row ZIndex=3, btn ZIndex=4
 local function makeSwitch(page, y, label, key)
     local row = new("Frame", { Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0,y),
-        BackgroundColor3=ELEM_BG, ZIndex = 3 }, page)
+        BackgroundColor3=ELEM_BG, ZIndex = 11 }, page)
     corner(row,6)
     new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
-        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR, ZIndex = 3 }, row)
+        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR, ZIndex = 11 }, row)
     local toggle = new("Frame", { Size=UDim2.fromOffset(30,16), Position=UDim2.new(1,-40,0.5,-8),
-        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 3 }, row)
+        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 11 }, row)
     corner(toggle,8)
     local dot = new("Frame", { Size=UDim2.fromOffset(12,12),
         Position=CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6),
-        BackgroundColor3=Color3.new(1,1,1), ZIndex = 4 }, toggle)
+        BackgroundColor3=Color3.new(1,1,1), ZIndex = 12 }, toggle)
     corner(dot,6)
-    local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", ZIndex = 4 }, row)
+    local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", ZIndex = 13 }, row)
     local function toggleSwitch()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
     end
-    btn.MouseButton1Click:Connect(toggleSwitch)
-    btn.TouchTap:Connect(toggleSwitch)
+    btn.Activated:Connect(toggleSwitch)
 end
 
 local ITEM_CATS = {
@@ -675,30 +672,28 @@ local function destroyItemLabel(lab)
     end)
 end
 
--- [FIX] row ZIndex=3, btn ZIndex=4
 local function makeSwitchSmall(page, y, label, key)
     local row = new("Frame", { Size = UDim2.new(1,0,0,24), Position = UDim2.fromOffset(0, y),
-        BackgroundColor3 = ELEM_BG, ZIndex = 3 }, page)
+        BackgroundColor3 = ELEM_BG, ZIndex = 11 }, page)
     corner(row, 6)
     new("TextLabel", { Size = UDim2.new(1,-38,1,0), Position = UDim2.fromOffset(6,0),
         BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR, ZIndex = 3 }, row)
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR, ZIndex = 11 }, row)
     local toggle = new("Frame", { Size = UDim2.fromOffset(26,14), Position = UDim2.new(1,-32,0.5,-7),
-        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 3 }, row)
+        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 11 }, row)
     corner(toggle, 7)
     local dot = new("Frame", { Size = UDim2.fromOffset(10,10),
         Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5),
-        BackgroundColor3 = Color3.new(1,1,1), ZIndex = 4 }, toggle)
+        BackgroundColor3 = Color3.new(1,1,1), ZIndex = 12 }, toggle)
     corner(dot, 5)
-    local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "", ZIndex = 4 }, row)
+    local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "", ZIndex = 13 }, row)
     local function toggleSwitch()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
     end
-    btn.MouseButton1Click:Connect(toggleSwitch)
-    btn.TouchTap:Connect(toggleSwitch)
+    btn.Activated:Connect(toggleSwitch)
     return row
 end
 
@@ -708,7 +703,7 @@ local destroySkeleton
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
     
-    SnowLayer = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Active = false, ZIndex = 10}, GUI)
+    SnowLayer = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Active = false, ZIndex = 1}, GUI)
     
     local watermark = new("TextLabel",{
         Size = UDim2.new(0,200,0,18),
@@ -720,56 +715,55 @@ local function buildUI()
         TextColor3 = ACCENT,
         TextStrokeTransparency = 0.5,
         TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 20
+        ZIndex = 2
     },GUI)
     local wmGlow = new("UIStroke", {Color = ACCENT, Thickness = 1, Transparency = 0.5}, watermark)
     
     FovCircle = new("Frame", {Size=UDim2.fromOffset(CFG.fov*2,CFG.fov*2),
-        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,BackgroundColor3=Color3.new(0,0,0), ZIndex=5},GUI)
+        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,BackgroundColor3=Color3.new(0,0,0), ZIndex=2, Active=false, Selectable=false},GUI)
     corner(FovCircle,CFG.fov)
     stroke(FovCircle,Color3.fromRGB(255,255,255),1.5)
     
     SAFovCircle = new("Frame", {Size=UDim2.fromOffset(CFG["saFov"]*2,CFG["saFov"]*2),
         Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,
-        BackgroundColor3=Color3.new(0,0,0),Visible=false, ZIndex=5},GUI)
+        BackgroundColor3=Color3.new(0,0,0),Visible=false, ZIndex=2, Active=false, Selectable=false},GUI)
     corner(SAFovCircle,CFG["saFov"])
     stroke(SAFovCircle,Color3.fromRGB(190,120,255),1.5)
     
     SATracer = new("Frame", {BackgroundColor3=Color3.fromRGB(190,120,255),
-        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
+        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=2, Active=false, Selectable=false},GUI)
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
-        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
+        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=2, Active=false, Selectable=false},GUI)
 
-    -- 面板透明度 0.45，真正的半透明黑
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
-        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=2},GUI)
+        BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=10},GUI)
     local panelCorner = corner(panel,10)
     local pStroke = stroke(panel, Color3.fromRGB(100, 150, 255), 1)
     pStroke.Transparency = 0.6
 
-    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,Active=true, ZIndex=3},panel)
+    local topBar = new("Frame", {Size=UDim2.new(1,0,0,28),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,Active=true, ZIndex=11},panel)
     corner(topBar,10)
     local topGrad = new("UIGradient", {
         Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(25, 30, 42)),
         Rotation = 90
     }, topBar)
     
-    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,BorderSizePixel=0, ZIndex=2},topBar)
+    local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,BorderSizePixel=0, ZIndex=10},topBar)
     
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
-        Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
+        Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=12},topBar)
         
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
-        BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=5},topBar)
+        BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=12},topBar)
     corner(minBtn,6)
     local closeBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-24,0.5,-9),
         BackgroundColor3=Color3.fromRGB(255,80,80),Text="×",TextSize=14,
-        TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold, ZIndex=5},topBar)
+        TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold, ZIndex=12},topBar)
     corner(closeBtn,6)
 
     local miniBtn = new("TextButton", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Visible=false,
         Text="绘制 0", Font=Enum.Font.GothamBold, TextSize=11,
-        TextColor3=Color3.new(1,1,1), ZIndex=5}, panel)
+        TextColor3=Color3.new(1,1,1), ZIndex=12}, panel)
 
     local miniTick = false
     local dragging, dragStart, startPos = false, nil, nil
@@ -798,9 +792,8 @@ local function buildUI()
         end
     end))
     
-    -- [FIX] 容器 ZIndex 降到 1，不再拦截内部按钮的触摸
-    tabCol = new("Frame", {Size=UDim2.new(0,50,1,-40),Position=UDim2.fromOffset(6,34),BackgroundTransparency=1, ZIndex=1},panel)
-    contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=1},panel)
+    tabCol = new("Frame", {Size=UDim2.new(0,50,1,-40),Position=UDim2.fromOffset(6,34),BackgroundTransparency=1, ZIndex=10},panel)
+    contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=10},panel)
     
     local pages = {}
     local order = {"draw", "aim", "item", "sa"}
@@ -814,7 +807,7 @@ local function buildUI()
             ScrollBarImageColor3=ACCENT,
             CanvasSize=UDim2.new(0,0,0,0),
             AutomaticCanvasSize=Enum.AutomaticSize.Y,
-            ZIndex=2
+            ZIndex=10
         },contentBox)
     end
     
@@ -839,7 +832,7 @@ local function buildUI()
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,190),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3},pages.draw)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11},pages.draw)
 
     local SA_C = Color3.fromRGB(190, 120, 255)
     makeSwitch(pages.sa, 0,   "静默自瞄",   "saOn")
@@ -861,27 +854,25 @@ local function buildUI()
         iy = iy + 26
     end
     
-    -- [FIX] 容器 ZIndex=1
-    local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=1}, panel)
-    new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
+    local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=10}, panel)
+    new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="手感",
-        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, feelBox)
+        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="随时可调 · 实时生效", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, feelBox)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, feelBox)
         
     makeSlider(feelBox, 28,  "平滑度",   1, 100, CFG.smooth, ACCENT, function(v) CFG.smooth = v end)
     makeSlider(feelBox, 70,  "预判ms",   0, 300, CFG.pred, ACCENT, function(v) CFG.pred = v end)
     makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
     makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
     
-    -- [FIX] 容器 ZIndex=1
     local npcBox = new("ScrollingFrame", {
         Size = UDim2.new(0, 110, 1, -40),
         Position = UDim2.fromOffset(202, 34),
         BackgroundTransparency = 1,
-        ZIndex = 1, Visible = false,
+        ZIndex = 10, Visible = false,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = ACCENT,
@@ -889,13 +880,13 @@ local function buildUI()
         AutomaticCanvasSize = Enum.AutomaticSize.Y
     }, panel)
     
-    new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
+    new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
-        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, npcBox)
+        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="NPC 方框 · 骨骼 · 距离", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, npcBox)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, npcBox)
         
     local NY = 26
     for _, pr in ipairs({
@@ -939,14 +930,13 @@ local function buildUI()
         end
     end
     
-    -- [FIX] tab 按钮 ZIndex=5，比父容器 tabCol(ZIndex=1) 和 panel(ZIndex=2)、topBar(ZIndex=3) 都高
     local ti=0
     for _,k in ipairs(order) do
         local btn = new("TextButton", {
             Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0, ti*32),
             BackgroundColor3=ELEM_BG, Text=labels[k],
             Font=Enum.Font.GothamBold, TextSize=11, TextColor3=SUB_TEXT_COLOR,
-            AutoButtonColor=false, ZIndex = 5
+            AutoButtonColor=false, ZIndex = 12
         }, tabCol)
         corner(btn,6)
         local tbSt = stroke(btn, ACCENT, 1)
@@ -957,8 +947,7 @@ local function buildUI()
             if isMin then return end
             selectTab(k)
         end
-        btn.MouseButton1Click:Connect(onTab)
-        btn.TouchTap:Connect(onTab)
+        btn.Activated:Connect(onTab)
         ti=ti+1
     end
     selectTab("draw")
@@ -980,7 +969,7 @@ local function buildUI()
         npcBox.Visible = v and currentTab == "draw"
     end
     
-    minBtn.MouseButton1Click:Connect(function()
+    minBtn.Activated:Connect(function()
         isMin = not isMin
         if isMin then
             titleLab.Visible, minBtn.Visible, closeBtn.Visible = false, false, false
@@ -1021,7 +1010,7 @@ local function buildUI()
         end
     end)
     
-    miniBtn.MouseButton1Click:Connect(function()
+    miniBtn.Activated:Connect(function()
         if isMin then
             isMin = false
             miniBtn.Visible = false
@@ -1037,7 +1026,7 @@ local function buildUI()
         end
     end)
     
-    closeBtn.MouseButton1Click:Connect(function()
+    closeBtn.Activated:Connect(function()
         for i = 1, #BONE_LIST do
             pcall(function() destroySkeleton(BONE_LIST[i]) end)
         end
@@ -1810,295 +1799,4 @@ local function updateUnit(it, camPos)
     local e = ESP[ch]
     if not e then
         local hasPart = false
-        for _, part in ipairs(ch:GetChildren()) do
-            if part:IsA("BasePart") then hasPart = true; break end
-        end
-        if not hasPart then return end
-        e = newESP()
-        ESP[ch] = e
-    end
-    e.stamp = espStamp
-    local hum = e.hum
-    if hum and hum.Parent ~= ch then hum = nil; e.hum = nil end
-    if not hum then
-        hum = ch:FindFirstChildOfClass("Humanoid")
-        e.hum = hum
-    end
-    if hum and hum.Health <= 0 then unitOff(e); return end
-    local isNPC, isBoss = it.isNPC, it.isBoss
-    local drawOn, boxOn, nameOn, hpOn, wpnOn, skelOn
-    if isNPC then
-        drawOn = CFG["npc".."Master"] and (CFG["npc".."ESP"] or (isBoss and CFG["npc".."Boss"]))
-        if CFG["npc".."BossOnly"] and not isBoss then drawOn = false end
-        boxOn  = CFG["npc".."Box"]
-        nameOn = CFG["npc".."Name"]
-        hpOn   = CFG["npc".."Health"]
-        wpnOn  = CFG["npc".."Weapon"]
-        skelOn = CFG["npc".."Skeleton"]
-    else
-        drawOn = CFG["enable".."ESP"]
-        boxOn, nameOn, hpOn = CFG.box, CFG.name, CFG.health
-        wpnOn  = CFG["weaponESP"]
-        skelOn = CFG.skeleton
-    end
-    if not drawOn then unitOff(e); return end
-    local r = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if not r then
-        for _, part in ipairs(ch:GetChildren()) do
-            if part:IsA("BasePart") then r = part; break end
-        end
-    end
-    if not r then unitOff(e); return end
-    local refPos = r.Position
-    if (refPos - camPos).Magnitude > ESP_MAX_DIST then unitOff(e); return end
-    local minX, minY, maxX, maxY = getScreenBoundingBox(ch)
-    if not minX then unitOff(e); return end
-    if not e.holder.Visible then e.holder.Visible = true end
-    local width = maxX - minX
-    local height = maxY - minY
-    local cx = minX + width / 2
-    local drawY = minY
-    local drawX = minX
-    local vis = isVisible(ch)
-    e.occ = (not vis)
-    local skelColor = vis and CFG["vis".."Color"] or CFG["skelOccludedColor"]
-    local color = vis and CFG["vis".."Color"] or CFG["skelOccludedColor"]
-    if isBoss then
-        color = BOSS_BOX_COLOR
-    elseif isNPC then
-        color = NPC_BOX_COLOR
-    end
-    local thickness = isBoss and 2 or 1
-    if e._c ~= color then e.st.Color = color; e._c = color end
-    if e._th ~= thickness then e.st.Thickness = thickness; e._th = thickness end
-    if e._bv ~= boxOn then e.box.Visible = boxOn; e._bv = boxOn end
-    e.box.Size = UDim2.fromOffset(width, height)
-    e.box.Position = UDim2.fromOffset(drawX, drawY)
-    if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
-    if nameOn then
-        local dist = math.floor((r.Position - camPos).Magnitude)
-        if e._lastDist ~= dist or e._lastBoss ~= isBoss then
-            e._lastDist, e._lastBoss = dist, isBoss
-            local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
-            e.name.Text = txt
-        end
-        local ncol = isBoss and BOSS_NAME_COLOR or WHITE
-        if e._ncol ~= ncol then e.name.TextColor3 = ncol; e._ncol = ncol end
-
-        local headPart = ch:FindFirstChild("Head")
-        local nameX = cx
-        if headPart then
-            local hp, hon = cam:WorldToViewportPoint(headPart.Position)
-            if hon and hp.Z > 0 then nameX = hp.X end
-        end
-
-        local tsz = math.clamp(math.floor(height * 0.14), 6, 8)
-        if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
-
-        e.name.Position = UDim2.fromOffset(nameX, drawY - 1)
-    end
-    if hpOn and hum then
-        local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-        if not e.hpBg.Visible then e.hpBg.Visible, e.hpFg.Visible = true, true end
-        e.hpBg.Size = UDim2.fromOffset(3, height)
-        e.hpBg.Position = UDim2.fromOffset(drawX - 6, drawY)
-        e.hpFg.Size = UDim2.fromOffset(3, height * frac)
-        e.hpFg.Position = UDim2.fromOffset(drawX - 6, drawY + height * (1 - frac))
-        local pct = math.floor(frac * 50)
-        if e._hp ~= pct then
-            e.hpFg.BackgroundColor3 = Color3.fromRGB(255 * (1 - frac), 255 * frac, 0)
-            e._hp = pct
-        end
-    elseif e.hpBg.Visible then
-        e.hpBg.Visible, e.hpFg.Visible = false, false
-        e._hp = nil
-    end
-    if wpnOn then
-        if not e.weaponLbl.Visible then e.weaponLbl.Visible = true end
-        local raw = getWeaponNameCached(ch)
-        local show = raw and translateWeaponCached(raw) or "无武器"
-        if e._wep ~= show then e.weaponLbl.Text = show; e._wep = show end
-        local ww = math.clamp(width, 40, 140)
-        e.weaponLbl.Size = UDim2.fromOffset(ww, 12)
-        e.weaponLbl.Position = UDim2.fromOffset(cx - ww / 2, maxY + 1)
-    elseif e.weaponLbl.Visible then
-        e.weaponLbl.Visible = false
-        e._wep = nil
-    end
-    if skelOn then
-        local ok, pts = pcall(getSkeletonPoints, ch)
-        if ok and pts and (pts.Head or pts.neck) then
-            local sp = e.sp
-            if not sp then sp = {}; e.sp = sp end
-            table.clear(sp)
-            for k, v in pairs(pts) do
-                local p, on = cam:WorldToViewportPoint(v)
-                if on and p.Z > 0 and math.abs(p.X) < 5000 and math.abs(p.Y) < 5000 then
-                    sp[k] = Vector2.new(p.X, p.Y)
-                end
-            end
-            drawSkeleton(e.bones, sp, skelColor)
-            e._skeld = true
-        else
-            if e._skeld then hideSkeleton(e.bones); e._skeld = false end
-        end
-    else
-        if e._skeld then hideSkeleton(e.bones); e._skeld = false end
-    end
-end
-
-bind(RS.RenderStepped:Connect(function(dt)
-    if DEAD or not GUI then return end
-    
-    updateSnow(dt)
-    
-    local curCam = workspace.CurrentCamera
-    if curCam ~= cam then
-        cam = curCam
-        scopeActive = false
-        baseFOV = curCam and curCam.FieldOfView or baseFOV
-    end
-    if not cam then return end
-    local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    if scopeActive then
-        local wantFov = CFG["scope".."Fov"]
-        if math.abs(cam.FieldOfView - wantFov) > 0.5 then cam.FieldOfView = wantFov end
-    else
-        if math.abs(cam.FieldOfView - baseFOV) > 0.5 then baseFOV = cam.FieldOfView end
-    end
-    local wantAim = isAiming or (scopeActive and CFG["scope".."AutoAim"])
-    if CFG["aim".."Assist"] and wantAim and not aimBall.moved and AIM then
-        local aimPos = AIM.pos
-        if CFG.pred > 0 and AIM.ch then
-            local v = getVel(AIM.ch, aimPos)
-            aimPos = aimPos + v * (CFG.pred / 1000)
-        end
-        local alpha = 1 - (CFG.smooth / 100) * 0.97
-        cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
-        if CFG.recoil > 0 then
-            local maxR = (CFG.recoil / 100) * 0.12
-            recoilAcc = math.min(recoilAcc + dt * maxR * 2.2, maxR)
-            cam.CFrame = cam.CFrame * CFrame.Angles(-recoilAcc, 0, 0)
-        end
-    else
-        recoilAcc = recoilAcc * 0.86
-        if recoilAcc < 0.0004 then recoilAcc = 0 end
-    end
-    heavyAccum = heavyAccum + dt
-    if heavyAccum < heavyDt then return end
-    heavyAccum = 0
-    for char, espObj in pairs(ESP) do
-        if not char.Parent then
-            espObj.holder.Visible = false
-            destroySkeleton(espObj.bones)
-            ESP[char] = nil
-        end
-    end
-    if CFG["npc".."Master"] and (CFG["npc".."Aim"] or CFG["npc".."ESP"] or CFG["npc".."Boss"]) then
-        refreshNPC()
-    elseif #NPCs > 0 then
-        NPCs = {}
-    end
-    drawItemESP()
-    local needTarget = (CFG["aim".."Assist"] and wantAim) or CFG["show".."Fov"]
-    AIM = needTarget and pickTarget() or nil
-    if CFG["saOn"] and not SA_READY and not saUnhook then
-        if SA_HOOK_CAPABLE then
-            installSAHooks()
-        else
-            CFG["saOn"] = false
-        end
-    elseif not CFG["saOn"] and saUnhook then
-        uninstallSAHooks()
-    end
-    currentSAPart = CFG["saOn"] and pickSilentTarget() or nil
-    local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
-    for i = 1, #balls do
-        local b = balls[i]
-        if b.btn.Visible ~= ballShow then b.btn.Visible = ballShow end
-        if ballShow then
-            local tr = (b == scopeBall and scopeActive) and 0.05 or ((b.pressed and 0.05) or 0.15)
-            if b.btn.BackgroundTransparency ~= tr then b.btn.BackgroundTransparency = tr end
-            if b.btn.TextTransparency ~= 0 then b.btn.TextTransparency = 0 end
-            local stTr = (b.pressed or (b == scopeBall and scopeActive)) and 0 or 0.1
-            if b.stroke.Transparency ~= stTr then b.stroke.Transparency = stTr end
-        end
-    end
-    if FovCircle then
-        local fv = CFG["show".."Fov"]
-        if FovCircle.Visible ~= fv then FovCircle.Visible = fv end
-    end
-    if SAFovCircle then
-        local sv = CFG["saOn"] and CFG["saShowFov"]
-        if SAFovCircle.Visible ~= sv then SAFovCircle.Visible = sv end
-    end
-    if SATracer then
-        local tp = currentSAPart
-        if CFG["saOn"] and CFG["saTracer"] and tp and tp.Parent then
-            local ssp, son = cam:WorldToViewportPoint(tp.Position)
-            if son and ssp.Z > 0 and ssp.X >= 0 and ssp.X <= vp.X and ssp.Y >= 0 and ssp.Y <= vp.Y then
-                local sdx, sdy = ssp.X - center.X, ssp.Y - center.Y
-                SATracer.Visible = true
-                SATracer.Position = UDim2.fromOffset((center.X + ssp.X) / 2, (center.Y + ssp.Y) / 2)
-                SATracer.Size = UDim2.fromOffset(math.sqrt(sdx * sdx + sdy * sdy), 1.5)
-                SATracer.Rotation = math.deg(math.atan2(sdy, sdx))
-            elseif SATracer.Visible then
-                SATracer.Visible = false
-            end
-        elseif SATracer.Visible then
-            SATracer.Visible = false
-        end
-    end
-    if TracerLine then
-        if CFG["show".."Fov"] and AIM then
-            local sp, onScreen = cam:WorldToViewportPoint(AIM.pos)
-            if onScreen and sp.Z > 0 and sp.X >= 0 and sp.X <= vp.X and sp.Y >= 0 and sp.Y <= vp.Y then
-                local dx, dy = sp.X - center.X, sp.Y - center.Y
-                TracerLine.Visible = true
-                TracerLine.Position = UDim2.fromOffset((center.X + sp.X) / 2, (center.Y + sp.Y) / 2)
-                TracerLine.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
-                TracerLine.Rotation = math.deg(math.atan2(dy, dx))
-            elseif TracerLine.Visible then
-                TracerLine.Visible = false
-            end
-        elseif TracerLine.Visible then
-            TracerLine.Visible = false
-        end
-    end
-    buildList()
-    local camPos = cam.CFrame.Position
-    espStamp = espStamp + 1
-    local dn, occN = 0, 0
-    for i = 1, espCount do
-        local it = espList[i]
-        local okU = pcall(updateUnit, it, camPos)
-        if not okU then
-            it.bad = (it.bad or 0) + 1
-            if it.bad >= 3 then it.ch = nil end
-        end
-        local e = it.ch and ESP[it.ch]
-        if e and e.holder and e.holder.Visible then
-            dn = dn + 1
-            if e.occ then occN = occN + 1 end
-        end
-    end
-    DRW.n = dn
-    DRW.o = occN
-    if DIAG then
-        local txt = "扫描 "..espCount.." · 绘制 "..dn.." · 遮挡 "..occN.." · 距离 "..ESP_MAX_DIST
-        if DIAG.Text ~= txt then DIAG.Text = txt end
-    end
-    for _, e in pairs(ESP) do
-        if e.stamp ~= espStamp then unitOff(e) end
-    end
-end))
-
-local okB, errB = pcall(buildUI)
-if not okB then
-    print("[798] 界面构建失败: "..tostring(errB))
-    local t = Instance.new("TextLabel", Instance.new("ScreenGui", game:GetService("CoreGui")))
-    t.Size = UDim2.new(1, 0, 0, 60); t.Position = UDim2.new(0, 0, 0, 56)
-    t.TextColor3 = Color3.fromRGB(255, 80, 80); t.TextWrapped = true
-    t.Text = "798 出错: "..tostring(errB)
-end
+        for _, part in ip
