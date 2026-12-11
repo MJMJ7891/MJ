@@ -580,25 +580,26 @@ local function applyFov()
     if c then c.CornerRadius = UDim.new(0, CFG.fov) end
 end
 
+-- [FIX] row ZIndex=3, track ZIndex=4, knob ZIndex=5, 保证不被父容器吃掉触摸
 local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
     local row = new("Frame", { Size = UDim2.new(1,0,0,36), Position = UDim2.fromOffset(0,y),
-        BackgroundColor3 = ELEM_BG }, page)
+        BackgroundColor3 = ELEM_BG, ZIndex = 3 }, page)
     corner(row,6)
     new("TextLabel", { Size = UDim2.new(1,-50,0,14), Position = UDim2.fromOffset(8,4), BackgroundTransparency=1,
         Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left,
-        TextColor3=TEXT_COLOR }, row)
+        TextColor3=TEXT_COLOR, ZIndex = 3 }, row)
     local valLbl = new("TextLabel", { Size=UDim2.fromOffset(44,14), Position=UDim2.new(1,-46,0,4), BackgroundTransparency=1,
         Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
-        TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col }, row)
+        TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col, ZIndex = 3 }, row)
     local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(30, 35, 45) }, row)
+        BackgroundColor3=Color3.fromRGB(30, 35, 45), ZIndex = 4 }, row)
     corner(track,2)
     local a0 = (initV-minV)/(maxV-minV)
-    local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col }, track)
+    local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col, ZIndex = 4 }, track)
     corner(fill,2)
     local fillGrad = new("UIGradient", {Color = ColorSequence.new(col, Color3.fromRGB(150, 200, 255)), Rotation = 0}, fill)
     local knob = new("Frame", { Size=UDim2.fromOffset(10,10), AnchorPoint=Vector2.new(0.5,0.5),
-        Position=UDim2.new(a0,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), ZIndex=3 }, track)
+        Position=UDim2.new(a0,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), ZIndex=5 }, track)
     corner(knob,5)
     stroke(knob,Color3.fromRGB(20,22,30),1)
     local rec = { track=track, page=page }
@@ -617,26 +618,29 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
     return rec
 end
 
+-- [FIX] row ZIndex=3, btn ZIndex=4
 local function makeSwitch(page, y, label, key)
     local row = new("Frame", { Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0,y),
-        BackgroundColor3=ELEM_BG }, page)
+        BackgroundColor3=ELEM_BG, ZIndex = 3 }, page)
     corner(row,6)
     new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
-        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR }, row)
+        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR, ZIndex = 3 }, row)
     local toggle = new("Frame", { Size=UDim2.fromOffset(30,16), Position=UDim2.new(1,-40,0.5,-8),
-        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95) }, row)
+        BackgroundColor3=CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 3 }, row)
     corner(toggle,8)
     local dot = new("Frame", { Size=UDim2.fromOffset(12,12),
         Position=CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6),
-        BackgroundColor3=Color3.new(1,1,1) }, toggle)
+        BackgroundColor3=Color3.new(1,1,1), ZIndex = 4 }, toggle)
     corner(dot,6)
-    local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="" }, row)
-    btn.MouseButton1Click:Connect(function()
+    local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", ZIndex = 4 }, row)
+    local function toggleSwitch()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
-    end)
+    end
+    btn.MouseButton1Click:Connect(toggleSwitch)
+    btn.TouchTap:Connect(toggleSwitch)
 end
 
 local ITEM_CATS = {
@@ -671,27 +675,30 @@ local function destroyItemLabel(lab)
     end)
 end
 
+-- [FIX] row ZIndex=3, btn ZIndex=4
 local function makeSwitchSmall(page, y, label, key)
     local row = new("Frame", { Size = UDim2.new(1,0,0,24), Position = UDim2.fromOffset(0, y),
-        BackgroundColor3 = ELEM_BG }, page)
+        BackgroundColor3 = ELEM_BG, ZIndex = 3 }, page)
     corner(row, 6)
     new("TextLabel", { Size = UDim2.new(1,-38,1,0), Position = UDim2.fromOffset(6,0),
         BackgroundTransparency = 1, Text = label, Font = Enum.Font.Gotham, TextSize = 10,
-        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR }, row)
+        TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = TEXT_COLOR, ZIndex = 3 }, row)
     local toggle = new("Frame", { Size = UDim2.fromOffset(26,14), Position = UDim2.new(1,-32,0.5,-7),
-        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95) }, row)
+        BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95), ZIndex = 3 }, row)
     corner(toggle, 7)
     local dot = new("Frame", { Size = UDim2.fromOffset(10,10),
         Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5),
-        BackgroundColor3 = Color3.new(1,1,1) }, toggle)
+        BackgroundColor3 = Color3.new(1,1,1), ZIndex = 4 }, toggle)
     corner(dot, 5)
-    local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "" }, row)
-    btn.MouseButton1Click:Connect(function()
+    local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "", ZIndex = 4 }, row)
+    local function toggleSwitch()
         if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
-    end)
+    end
+    btn.MouseButton1Click:Connect(toggleSwitch)
+    btn.TouchTap:Connect(toggleSwitch)
     return row
 end
 
@@ -733,7 +740,7 @@ local function buildUI()
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=5},GUI)
 
-    -- 面板透明度改为 0.45，呈现真正的半透明黑
+    -- 面板透明度 0.45，真正的半透明黑
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
         BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=2},GUI)
     local panelCorner = corner(panel,10)
@@ -753,11 +760,11 @@ local function buildUI()
         Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=4},topBar)
         
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
-        BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=4},topBar)
+        BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=5},topBar)
     corner(minBtn,6)
     local closeBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-24,0.5,-9),
         BackgroundColor3=Color3.fromRGB(255,80,80),Text="×",TextSize=14,
-        TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold, ZIndex=4},topBar)
+        TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold, ZIndex=5},topBar)
     corner(closeBtn,6)
 
     local miniBtn = new("TextButton", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Visible=false,
@@ -768,6 +775,12 @@ local function buildUI()
     local dragging, dragStart, startPos = false, nil, nil
     topBar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local mPos = input.Position
+            local function inBtn(btn)
+                local ap, as = btn.AbsolutePosition, btn.AbsoluteSize
+                return mPos.X >= ap.X and mPos.X <= ap.X + as.X and mPos.Y >= ap.Y and mPos.Y <= ap.Y + as.Y
+            end
+            if inBtn(minBtn) or inBtn(closeBtn) then return end
             dragging, dragStart, startPos = true, input.Position, panel.Position
         end
     end)
@@ -785,8 +798,9 @@ local function buildUI()
         end
     end))
     
-    tabCol = new("Frame", {Size=UDim2.new(0,50,1,-40),Position=UDim2.fromOffset(6,34),BackgroundTransparency=1, ZIndex=3},panel)
-    contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=3},panel)
+    -- [FIX] 容器 ZIndex 降到 1，不再拦截内部按钮的触摸
+    tabCol = new("Frame", {Size=UDim2.new(0,50,1,-40),Position=UDim2.fromOffset(6,34),BackgroundTransparency=1, ZIndex=1},panel)
+    contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=1},panel)
     
     local pages = {}
     local order = {"draw", "aim", "item", "sa"}
@@ -799,7 +813,8 @@ local function buildUI()
             ScrollBarThickness=2,
             ScrollBarImageColor3=ACCENT,
             CanvasSize=UDim2.new(0,0,0,0),
-            AutomaticCanvasSize=Enum.AutomaticSize.Y
+            AutomaticCanvasSize=Enum.AutomaticSize.Y,
+            ZIndex=2
         },contentBox)
     end
     
@@ -824,7 +839,7 @@ local function buildUI()
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,190),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left},pages.draw)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3},pages.draw)
 
     local SA_C = Color3.fromRGB(190, 120, 255)
     makeSwitch(pages.sa, 0,   "静默自瞄",   "saOn")
@@ -846,25 +861,27 @@ local function buildUI()
         iy = iy + 26
     end
     
-    local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=3}, panel)
+    -- [FIX] 容器 ZIndex=1
+    local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=1}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="手感",
-        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, feelBox)
+        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, feelBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="随时可调 · 实时生效", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left}, feelBox)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, feelBox)
         
     makeSlider(feelBox, 28,  "平滑度",   1, 100, CFG.smooth, ACCENT, function(v) CFG.smooth = v end)
     makeSlider(feelBox, 70,  "预判ms",   0, 300, CFG.pred, ACCENT, function(v) CFG.pred = v end)
     makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
     makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
     
+    -- [FIX] 容器 ZIndex=1
     local npcBox = new("ScrollingFrame", {
         Size = UDim2.new(0, 110, 1, -40),
         Position = UDim2.fromOffset(202, 34),
         BackgroundTransparency = 1,
-        ZIndex = 3, Visible = false,
+        ZIndex = 1, Visible = false,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = ACCENT,
@@ -875,10 +892,10 @@ local function buildUI()
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=3,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
-        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left}, npcBox)
+        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="NPC 方框 · 骨骼 · 距离", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left}, npcBox)
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 3}, npcBox)
         
     local NY = 26
     for _, pr in ipairs({
@@ -922,23 +939,26 @@ local function buildUI()
         end
     end
     
+    -- [FIX] tab 按钮 ZIndex=5，比父容器 tabCol(ZIndex=1) 和 panel(ZIndex=2)、topBar(ZIndex=3) 都高
     local ti=0
     for _,k in ipairs(order) do
         local btn = new("TextButton", {
             Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0, ti*32),
             BackgroundColor3=ELEM_BG, Text=labels[k],
             Font=Enum.Font.GothamBold, TextSize=11, TextColor3=SUB_TEXT_COLOR,
-            AutoButtonColor=false
+            AutoButtonColor=false, ZIndex = 5
         }, tabCol)
         corner(btn,6)
         local tbSt = stroke(btn, ACCENT, 1)
         tbSt.Transparency = 0
         tabStrokes[k] = tbSt
         tabs[k]=btn
-        btn.MouseButton1Click:Connect(function()
+        local function onTab()
             if isMin then return end
             selectTab(k)
-        end)
+        end
+        btn.MouseButton1Click:Connect(onTab)
+        btn.TouchTap:Connect(onTab)
         ti=ti+1
     end
     selectTab("draw")
@@ -1955,7 +1975,7 @@ bind(RS.RenderStepped:Connect(function(dt)
             aimPos = aimPos + v * (CFG.pred / 1000)
         end
         local alpha = 1 - (CFG.smooth / 100) * 0.97
-        cam.CFrame = cam.CFrame:Lerp(CFG.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
+        cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
         if CFG.recoil > 0 then
             local maxR = (CFG.recoil / 100) * 0.12
             recoilAcc = math.min(recoilAcc + dt * maxR * 2.2, maxR)
