@@ -772,6 +772,13 @@ local function buildUI()
     local dragging, dragStart, startPos = false, nil, nil
     topBar.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local mPos = input.Position
+            local function inBtn(btn)
+                local ap, as = btn.AbsolutePosition, btn.AbsoluteSize
+                return mPos.X >= ap.X and mPos.X <= ap.X + as.X and mPos.Y >= ap.Y and mPos.Y <= ap.Y + as.Y
+            end
+            if inBtn(minBtn) or inBtn(closeBtn) then return end
+            
             dragging, dragStart, startPos = true, input.Position, panel.Position
         end
     end)
@@ -1007,7 +1014,6 @@ local function buildUI()
         end
     end
     minBtn.MouseButton1Click:Connect(onMin)
-    minBtn.TouchTap:Connect(onMin)
     
     local function onMini()
         if isMin then
@@ -1025,7 +1031,6 @@ local function buildUI()
         end
     end
     miniBtn.MouseButton1Click:Connect(onMini)
-    miniBtn.TouchTap:Connect(onMini)
     
     local function onClose()
         for i = 1, #BONE_LIST do
@@ -1041,7 +1046,6 @@ local function buildUI()
         DEAD = true
     end
     closeBtn.MouseButton1Click:Connect(onClose)
-    closeBtn.TouchTap:Connect(onClose)
 end
 
 bind(UIS.TouchStarted:Connect(function(input)
