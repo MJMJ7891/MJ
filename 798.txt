@@ -83,9 +83,6 @@ CFG["name"]        = true
 CFG["health"]      = true
 CFG["distance"]    = true
 CFG["weaponESP"]   = true
-CFG["show".."Tracer"] = true -- 弹道默认开启
-CFG["tracerColor"] = Color3.fromRGB(190, 120, 255) -- 弹道颜色
-CFG["tracerThickness"] = 2 -- 弹道粗细
 CFG["color"]       = Color3.fromRGB(255, 60, 60)
 CFG["vis".."Color"]    = Color3.fromRGB(0, 255, 100)
 CFG["skelOccludedColor"]   = Color3.fromRGB(120,120,120)
@@ -463,16 +460,6 @@ local SnowLayer = nil
 local SnowFlakes = {}
 local SnowAccum = 0
 
--- 弹道对象
-local OwnTracerDraw = nil
-if Drawing then
-    OwnTracerDraw = Drawing.new("Line")
-    OwnTracerDraw.Visible = false
-    OwnTracerDraw.Color = CFG["tracerColor"]
-    OwnTracerDraw.Thickness = CFG["tracerThickness"]
-    OwnTracerDraw.Transparency = 0.9
-end
-
 local function updateSnow(dt)
     if not SnowLayer or isMin then return end
     SnowAccum = SnowAccum + dt
@@ -756,39 +743,6 @@ end
 local BONE_LIST = {}
 local destroySkeleton
 
--- 增加颜色选择按钮
-local function makeColorBtn(page, y, label)
-    local row = new("Frame", { Size = UDim2.new(1,0,0,26), Position = UDim2.fromOffset(0,y),
-        BackgroundColor3=ELEM_BG, ZIndex = 11 }, page)
-    corner(row,6)
-    local lbl = new("TextLabel", { Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0), BackgroundTransparency=1,
-        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left, TextColor3=TEXT_COLOR, ZIndex = 12 }, row)
-    local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", ZIndex = 13 }, row)
-    
-    local colors = {
-        {name="紫", c=Color3.fromRGB(190, 120, 255)},
-        {name="红", c=Color3.fromRGB(255, 60, 60)},
-        {name="绿", c=Color3.fromRGB(0, 255, 100)},
-        {name="蓝", c=Color3.fromRGB(100, 160, 255)},
-        {name="黄", c=Color3.fromRGB(255, 255, 0)},
-    }
-    local cIdx = 1
-    for i, v in ipairs(colors) do
-        if v.c == CFG["tracerColor"] then cIdx = i; break end
-    end
-    lbl.Text = label .. " [" .. colors[cIdx].name .. "]"
-    
-    local function switchColor()
-        if isMin then return end
-        cIdx = cIdx + 1
-        if cIdx > #colors then cIdx = 1 end
-        CFG["tracerColor"] = colors[cIdx].c
-        lbl.Text = label .. " [" .. colors[cIdx].name .. "]"
-        if OwnTracerDraw then OwnTracerDraw.Color = CFG["tracerColor"] end
-    end
-    btn.Activated:Connect(switchColor)
-end
-
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
     
@@ -943,15 +897,6 @@ local function buildUI()
         iy = iy + 26
     end
 
-    -- 其他设置页（弹道设置）
-    makeSwitch(pages.other, 0, "自身弹道", "showTracer")
-    makeColorBtn(pages.other, 36, "弹道颜色")
-    makeSlider(pages.other, 72, "弹道粗细", 1, 10, CFG["tracerThickness"], ACCENT,
-        function(v) 
-            CFG["tracerThickness"] = v 
-            if OwnTracerDraw then OwnTracerDraw.Thickness = v end
-        end)
-    
     local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=10}, panel)
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, feelBox)
@@ -1135,7 +1080,6 @@ local function buildUI()
         uninstallSAHooks()
         if GUI then GUI:Destroy() end
         for _,b in ipairs(balls) do if b.gui then b.gui:Destroy() end end
-        if OwnTracerDraw then OwnTracerDraw:Remove() end
         DEAD = true
     end)
 end
@@ -1843,52 +1787,6 @@ local function drawItemESP()
     end
 end
 
--- 自身弹道更新逻辑（更加宽容的起点寻找）
-local function updateOwnTracer()
-    if not OwnTracerDraw then return end
-    if not CFG["show".."Tracer"] or not lp.Character then
-        if OwnTracerDraw.Visible then OwnTracerDraw.Visible = false end
-        return
-    end
-
-    local char = lp.Character
-    local tool = char:FindFirstChildOfClass("Tool")
-    -- 找枪口：优先 Tool.Handle，其次右手，最后头
-    local startPart = tool and tool:FindFirstChild("Handle") 
-                   or char:FindFirstChild("RightHand") 
-                   or char:FindFirstChild("Right Arm") 
-                   or char:FindFirstChild("Head")
-    
-    if not startPart then
-        if OwnTracerDraw.Visible then OwnTracerDraw.Visible = false end
-        return
-    end
-
-    -- 取屏幕中心作为弹道目标点
-    local vp = cam.ViewportSize
-    local ray = cam:ViewportPointToRay(vp.X / 2, vp.Y / 2)
-    
-    local rp = RaycastParams.new()
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    rp.FilterDescendantsInstances = { char }
-    local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, rp)
-    
-    local endPos = hit and hit.Position or (ray.Origin + ray.Direction * 1000)
-    
-    local sp1, on1 = cam:WorldToViewportPoint(startPart.Position)
-    local sp2, on2 = cam:WorldToViewportPoint(endPos)
-    
-    if on1 and on2 and sp1.Z > 0 and sp2.Z > 0 then
-        OwnTracerDraw.From = Vector2.new(sp1.X, sp1.Y)
-        OwnTracerDraw.To = Vector2.new(sp2.X, sp2.Y)
-        OwnTracerDraw.Color = CFG["tracerColor"]
-        OwnTracerDraw.Thickness = CFG["tracerThickness"]
-        OwnTracerDraw.Visible = true
-    else
-        OwnTracerDraw.Visible = false
-    end
-end
-
 local ESP_HZ = 15
 local heavyDt = 1 / ESP_HZ
 local heavyAccum = 0
@@ -2085,7 +1983,6 @@ bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
     
     updateSnow(dt)
-    updateOwnTracer() -- 自身弹道更新
     
     local curCam = workspace.CurrentCamera
     if curCam ~= cam then
