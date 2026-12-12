@@ -460,12 +460,15 @@ local SnowLayer = nil
 local SnowFlakes = {}
 local SnowAccum = 0
 
+local SNOW_MAX = 16
+local SNOW_SPAWN_INTERVAL = 0.25
+
 local function updateSnow(dt)
     if not SnowLayer or isMin then return end
     SnowAccum = SnowAccum + dt
-    if SnowAccum > 0.1 and #SnowFlakes < 60 then
+    if SnowAccum > SNOW_SPAWN_INTERVAL and #SnowFlakes < SNOW_MAX then
         SnowAccum = 0
-        local size = math.random(10, 24)
+        local size = math.random(14, 24)
         local flake = new("TextLabel", {
             Size = UDim2.fromOffset(size, size),
             BackgroundTransparency = 1,
@@ -473,7 +476,8 @@ local function updateSnow(dt)
             TextColor3 = Color3.fromRGB(200, 220, 255),
             TextTransparency = math.random(30, 70) / 100,
             Font = Enum.Font.GothamBold,
-            TextScaled = true,
+            TextSize = size,
+            TextScaled = false,
             Position = UDim2.new(math.random(), 0, -0.1, 0),
             ZIndex = 1,
             Active = false,
@@ -1629,6 +1633,8 @@ end
 
 local AIM = nil
 local recoilAcc = 0
+local npcPool = setmetatable({}, {__mode = "k"})
+local itemPool = setmetatable({}, {__mode = "k"})
 local NPC_REFRESH = 2.0
 local NPC_LIMIT = 150
 local lastNPCScan = -1
@@ -1643,16 +1649,18 @@ local function refreshNPC()
     lastNPCScan = now
     local tmp = {}
     local n = 0
-    for _, desc in ipairs(workspace:GetDescendants()) do
-        if desc:IsA("Model") then
-            local hum = desc:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
-                if not P:GetPlayerFromCharacter(desc) then
+    for model in pairs(npcPool) do
+        if not model.Parent then
+            npcPool[model] = nil
+        else
+            local hum = model:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and model:FindFirstChild("Head") then
+                if not P:GetPlayerFromCharacter(model) then
                     n = n + 1
                     if n > NPC_LIMIT then break end
-                    tmp[n] = desc
-                    npcLabel[desc] = tr(desc.Name)
-                    npcBoss[desc] = isBossName(desc.Name)
+                    tmp[n] = model
+                    npcLabel[model] = tr(model.Name)
+                    npcBoss[model] = isBossName(model.Name)
                 end
             end
         end
@@ -1702,6 +1710,49 @@ local function matchItemCatCached(name)
     return c
 end
 
+-- ========== 候选池初始化 + 增量监听 ==========
+for _, d in ipairs(workspace:GetDescendants()) do
+    if d:IsA("Model") then
+        if d:FindFirstChildOfClass("Humanoid") and d:FindFirstChild("Head") then
+            npcPool[d] = true
+        end
+    elseif d:IsA("BasePart") then
+        local n = d.Name
+        if n ~= "" and n ~= "Handle" and matchItemCatCached(n) then
+            itemPool[d] = true
+        end
+    end
+end
+
+workspace.DescendantAdded:Connect(function(inst)
+    if inst:IsA("Model") then
+        if inst:FindFirstChildOfClass("Humanoid") and inst:FindFirstChild("Head") then
+            npcPool[inst] = true
+        end
+    elseif inst:IsA("BasePart") then
+        local n = inst.Name
+        if n ~= "" and n ~= "Handle" and matchItemCatCached(n) then
+            itemPool[inst] = true
+        end
+        local m = inst.Parent
+        if m and m:IsA("Model") then
+            if m:FindFirstChildOfClass("Humanoid") and m:FindFirstChild("Head") then
+                npcPool[m] = true
+            end
+        end
+    elseif inst:IsA("Humanoid") then
+        local m = inst.Parent
+        if m and m:IsA("Model") and m:FindFirstChild("Head") then
+            npcPool[m] = true
+        end
+    end
+end)
+
+workspace.DescendantRemoving:Connect(function(inst)
+    if npcPool[inst] then npcPool[inst] = nil end
+    if itemPool[inst] then itemPool[inst] = nil end
+end)
+
 local function refreshItems()
     local now = os.clock()
     if now - lastItemScan < ITEM_SCAN_INTERVAL then return end
@@ -1710,19 +1761,21 @@ local function refreshItems()
     if not cam then itemCache = found; return end
     local camPos = cam.CFrame.Position
     local n = 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") and d.Name ~= "" and d.Name ~= "Handle" then
-            local cat = matchItemCatCached(d.Name)
+    for part in pairs(itemPool) do
+        if not part.Parent then
+            itemPool[part] = nil
+        else
+            local cat = matchItemCatCached(part.Name)
             if cat and CFG[cat.key] then
-                if not isCharacterPart(d) then
-                    local dist = (d.Position - camPos).Magnitude
+                if not isCharacterPart(part) then
+                    local dist = (part.Position - camPos).Magnitude
                     if dist <= ITEM_MAX_DIST then
-                        local model = d:FindFirstAncestorWhichIsA("Model")
-                        local key = model or d
+                        local model = part:FindFirstAncestorWhichIsA("Model")
+                        local key = model or part
                         if not found[key] then
                             n = n + 1
                             if n > ITEM_LIMIT then break end
-                            found[key] = { part = d, cat = cat }
+                            found[key] = { part = part, cat = cat }
                         end
                     end
                 end
