@@ -413,6 +413,200 @@ local function makeSwitchSmall(page, y, label, key)
     return row
 end
 
+--==================================================================
+-- 子弹轨迹重建
+-- 这游戏客户端没有飞行弹体，所以不抓弹体，改成“重建”：
+--   数据源1：服务端广播包（别人开枪若 FireAllClients，参数里带起点/方向）
+--   数据源2：枪声 / 枪口火光（复制到客户端的实例，位置就是枪口）
+-- 拿到起点+方向后按弹速外推，射线求落点，画成一条淡出的弹道。
+--==================================================================
+local RSTORAGE = game:GetService("ReplicatedStorage")
+
+CFG["btMaster"]  = true
+CFG["btSound"]   = true
+CFG["btSpeed"]   = 240     -- 弹速，看不到线或线太快/太慢就调这里
+CFG["btLife"]    = 2.2
+CFG["btMax"]     = 24
+CFG["btSeg"]     = 12
+CFG["btGravity"] = 0
+CFG["btColor"]   = Color3.fromRGB(255, 215, 80)
+
+local BTS = {}
+local BTF = {}
+local btRay = nil
+
+local function btRayParams()
+    if not btRay then
+        local rp = RaycastParams.new()
+        pcall(function() rp.FilterType = Enum.RaycastFilterType.Exclude end)
+        btRay = rp
+    end
+    local ch = lp and lp.Character
+    btRay.FilterDescendantsInstances = ch and {ch} or {}
+    return btRay
+end
+
+local function btCast(o, d, dist)
+    local ok, res = pcall(function() return workspace:Raycast(o, d * dist, btRayParams()) end)
+    if ok and res then return res.Position end
+    return o + d * dist
+end
+
+local function btPush(o, d, spd, src)
+    if not CFG["btMaster"] then return end
+    if typeof(o) ~= "Vector3" or typeof(d) ~= "Vector3" then return end
+    if d.Magnitude < 0.01 then return end
+    spd = spd or CFG["btSpeed"]
+    local hit = btCast(o, d.Unit, 4000)
+    if #BTS >= CFG["btMax"] then table.remove(BTS, 1) end
+    BTS[#BTS + 1] = { o = o, d = d.Unit, s = spd, hit = hit, t0 = os.clock(), src = src or "?" }
+end
+
+-- 枪口：优先手里的 Tool.Handle，退到头部/根部件
+local function btMuzzle(pl)
+    local ch = pl.Character
+    if not ch then return nil end
+    local tool = ch:FindFirstChildOfClass("Tool")
+    if tool then
+        local h = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart")
+        if h then
+            return h.Position + h.CFrame.LookVector * (h.Size.Z * 0.5), h.CFrame.LookVector
+        end
+    end
+    local hrp = ch:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        local head = ch:FindFirstChild("Head")
+        return (head and head.Position or hrp.Position + Vector3.new(0, 1.5, 0)), hrp.CFrame.LookVector
+    end
+    return nil
+end
+
+-- 数据源1：监听服务端广播的远程事件
+do
+    local function hookRemote(obj)
+        pcall(function()
+            obj.OnClientEvent:Connect(function(...)
+                if not CFG["btMaster"] then return end
+                local n = select("#", ...)
+                if n > 8 then return end
+                local vs = {}
+                for i = 1, n do
+                    local v = select(i, ...)
+                    local t = typeof(v)
+                    if t == "Vector3" then vs[#vs + 1] = v
+                    elseif t == "CFrame" then vs[#vs + 1] = v.Position end
+                end
+                if #vs < 2 then return end
+                local dv = vs[2] - vs[1]
+                if dv.Magnitude > 2 and dv.Magnitude < 800 then
+                    btPush(vs[1], dv, CFG["btSpeed"], "包")
+                end
+            end)
+        end)
+    end
+    local function walk(obj, depth)
+        if depth > 3 then return end
+        for _, c in ipairs(obj:GetChildren()) do
+            if c:IsA("RemoteEvent") then
+                hookRemote(c)
+            elseif depth < 3 and (c:IsA("Folder") or c:IsA("Model")) then
+                walk(c, depth + 1)
+            end
+        end
+    end
+    pcall(function() walk(RSTORAGE, 0) end)
+    pcall(function()
+        bind(RSTORAGE.DescendantAdded:Connect(function(o)
+            if o:IsA("RemoteEvent") then hookRemote(o) end
+        end))
+    end)
+end
+
+-- 数据源2：枪声 / 枪口火光（这些实例是从服务端复制过来的）
+bind(workspace.DescendantAdded:Connect(function(inst)
+    if not (CFG["btMaster"] and CFG["btSound"]) then return end
+    local cls = inst.ClassName
+    if cls ~= "Sound" and cls ~= "ParticleEmitter" and cls ~= "PointLight" and cls ~= "Beam" then return end
+    if not inst.Parent then return end
+    for _, pl in ipairs(P:GetPlayers()) do
+        if pl ~= lp and pl.Character and inst:IsDescendantOf(pl.Character) then
+            local pos, dir = btMuzzle(pl)
+            if pos and dir then btPush(pos, dir, CFG["btSpeed"], "枪声") end
+            return
+        end
+    end
+end))
+
+-- 绘制：GUI 帧，和方框同一套坐标
+local function btSlot(i)
+    local f = BTF[i]
+    if not f then
+        f = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
+            BackgroundColor3 = CFG["btColor"], Visible = false, ZIndex = 17}, GUI)
+        BTF[i] = f
+    end
+    return f
+end
+
+local function btRender()
+    if not (CFG["btMaster"] and GUI and not DEAD) then
+        for i = 1, #BTF do if BTF[i].Visible then BTF[i].Visible = false end end
+        return
+    end
+    local now = os.clock()
+    local life = CFG["btLife"]
+    local segs = CFG["btSeg"]
+    local g = Vector3.new(0, -math.abs(CFG["btGravity"]), 0)
+    local used = 0
+    local i = 1
+    while i <= #BTS do
+        local sh = BTS[i]
+        local age = now - sh.t0
+        if age > life then
+            table.remove(BTS, i)
+        else
+            local dist = (sh.hit - sh.o).Magnitude
+            if dist < 1 then dist = 500 end
+            local flight = dist / math.max(sh.s, 1)
+            local alpha = 1 - age / life
+            local prev = nil
+            for k = 0, segs do
+                local t = flight * k / segs
+                local p = sh.o + sh.d * (sh.s * t) + g * (0.5 * t * t)
+                local sc = toScreen(p)
+                if prev and sc then
+                    local dx, dy = sc.X - prev.X, sc.Y - prev.Y
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    if len > 0.6 and len < 2500 then
+                        used = used + 1
+                        local f = btSlot(used)
+                        f.Visible = true
+                        f.Position = UDim2.fromOffset(prev.X, prev.Y)
+                        f.Size = UDim2.fromOffset(len, 1)
+                        f.Rotation = math.deg(math.atan2(dy, dx))
+                        f.BackgroundColor3 = CFG["btColor"]
+                        f.BackgroundTransparency = math.clamp(1 - alpha * 0.85, 0, 1)
+                    end
+                end
+                prev = sc
+            end
+            i = i + 1
+        end
+    end
+    for k = used + 1, #BTF do
+        if BTF[k].Visible then BTF[k].Visible = false end
+    end
+end
+
+local btAccum = 0
+bind(RS.RenderStepped:Connect(function(dt)
+    if DEAD or not GUI then return end
+    btAccum = btAccum + dt
+    if btAccum < 1 / 30 then return end
+    btAccum = 0
+    pcall(btRender)
+end))
+
 local tabCol, contentBox
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
@@ -495,6 +689,8 @@ local function buildUI()
         {"ESP总开关", "enable".."ESP"}, {"方框", "box"}, {"骨骼", "skeleton"},
         {"名称+距离", "name"}, {"血量", "health"},
         {"人物武器", "weaponESP"},
+        {"子弹轨迹", "btMaster"},
+        {"枪声定位", "btSound"},
     }) do
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
