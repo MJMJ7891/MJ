@@ -22,7 +22,7 @@ local function antiDetection()
     local checkcaller = safeGlobal("checkcaller")
     local newcclosure = safeGlobal("newcclosure")
     local hookfunction = safeGlobal("hookfunction")
-    
+
     if hookfunction then
         pcall(function()
             local oldHook = hookfunction
@@ -631,7 +631,7 @@ local function updateSnow(dt)
             rotation = math.random(0, 360)
         })
     end
-    
+
     for i = #SnowFlakes, 1, -1 do
         local f = SnowFlakes[i]
         if not f.obj or not f.obj.Parent then
@@ -641,7 +641,7 @@ local function updateSnow(dt)
             local newX = p.X.Scale + f.speedX * dt * 10
             local newY = p.Y.Scale + f.speedY * dt * 10
             f.rotation = f.rotation + f.rotSpeed * dt
-            
+
             if newY > 1.1 then
                 f.obj:Destroy()
                 table.remove(SnowFlakes, i)
@@ -674,15 +674,15 @@ local function makeBall(caption, col, xs, ys, order)
     corner(btn, CFG.ballSize / 2)
     local st = stroke(btn, col, 2)
     st.Transparency = 0.1
-    
+
     local grad = new("UIGradient", {
         Color = ColorSequence.new(Color3.fromRGB(80, 90, 120), Color3.fromRGB(25, 30, 42)),
         Rotation = 45
     }, btn)
-    
+
     local hl = new("Frame", {Size=UDim2.new(1,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.85, ZIndex=2}, btn)
     corner(hl, 20)
-    
+
     local rec = { btn = btn, gui = g, caption = caption, pressed = false, touch = nil,
                 dragStart = nil, btnStart = nil, moved = false, pressTime = 0, stroke = st }
     table.insert(balls, rec)
@@ -889,9 +889,9 @@ local destroySkeleton
 
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
-    
+
     SnowLayer = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Active = false, ZIndex = 1}, GUI)
-    
+
     local watermark = new("TextLabel",{
         Size = UDim2.new(0,200,0,18),
         Position = UDim2.new(0,10,1,-24),
@@ -905,18 +905,18 @@ local function buildUI()
         ZIndex = 2
     },GUI)
     local wmGlow = new("UIStroke", {Color = ACCENT, Thickness = 1, Transparency = 0.5}, watermark)
-    
+
     FovCircle = new("Frame", {Size=UDim2.fromOffset(CFG.fov*2,CFG.fov*2),
         Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,BackgroundColor3=Color3.new(0,0,0), ZIndex=1, Active=false, Selectable=false},GUI)
     corner(FovCircle,CFG.fov)
     stroke(FovCircle,Color3.fromRGB(255,255,255),1.5)
-    
+
     SAFovCircle = new("Frame", {Size=UDim2.fromOffset(CFG["saFov"]*2,CFG["saFov"]*2),
         Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,
         BackgroundColor3=Color3.new(0,0,0),Visible=false, ZIndex=1, Active=false, Selectable=false},GUI)
     corner(SAFovCircle,CFG["saFov"])
     stroke(SAFovCircle,Color3.fromRGB(190,120,255),1.5)
-    
+
     SATracer = new("Frame", {BackgroundColor3=Color3.fromRGB(190,120,255),
         BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=1, Active=false, Selectable=false},GUI)
     TracerLine = new("Frame", {BackgroundColor3=ACCENT,
@@ -934,12 +934,12 @@ local function buildUI()
         Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(25, 30, 42)),
         Rotation = 90
     }, topBar)
-    
+
     local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,BorderSizePixel=0, ZIndex=10},topBar)
-    
+
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
         Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=12},topBar)
-        
+
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
         BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=12},topBar)
     corner(minBtn,6)
@@ -978,10 +978,10 @@ local function buildUI()
                                         startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end
     end))
-    
+
     tabCol = new("Frame", {Size=UDim2.new(0,50,1,-40),Position=UDim2.fromOffset(6,34),BackgroundTransparency=1, ZIndex=10},panel)
     contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=10},panel)
-    
+
     local pages = {}
     local order = {"draw", "aim", "item", "sa", "other"}
     for _,k in ipairs(order) do
@@ -997,7 +997,7 @@ local function buildUI()
             ZIndex=10
         },contentBox)
     end
-    
+
     local dy = 0
     for _,pair in ipairs({
         {"ESP总开关", "enable".."ESP"}, {"方框", "box"}, {"骨骼", "skeleton"},
@@ -1008,7 +1008,7 @@ local function buildUI()
     end
 
     makeSwitch(pages.draw, dy, "体型HUD", "turnedHUD"); dy = dy+28
-    
+
     makeSlider(pages.aim,0,"自瞄圈半径",FOV_MIN,FOV_MAX,CFG.fov,ACCENT,function(v) CFG.fov=v; applyFov() end)
     makeSwitch(pages.aim,36,"自瞄圈显示","show".."Fov")
     makeSwitch(pages.aim,68,"按住自瞄","aim".."Assist")
@@ -1019,7 +1019,7 @@ local function buildUI()
     makeSwitch(pages.aim,228,"开镜自动自瞄","scope".."AutoAim")
     makeSwitch(pages.aim,260,"体型朝向绘制","turnedShow")
     makeSwitch(pages.aim,292,"体型修正自瞄","turnedAim")
-    
+
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,200),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
@@ -1054,12 +1054,12 @@ local function buildUI()
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="随时可调 · 实时生效", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, feelBox)
-        
+
     makeSlider(feelBox, 28,  "平滑度",   1, 100, CFG.smooth, ACCENT, function(v) CFG.smooth = v end)
     makeSlider(feelBox, 70,  "预判ms",   0, 300, CFG.pred, ACCENT, function(v) CFG.pred = v end)
     makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
     makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
-    
+
     local npcBox = new("ScrollingFrame", {
         Size = UDim2.new(0, 110, 1, -40),
         Position = UDim2.fromOffset(202, 34),
@@ -1071,7 +1071,7 @@ local function buildUI()
         CanvasSize = UDim2.new(0, 0, 0, 0),
         AutomaticCanvasSize = Enum.AutomaticSize.Y
     }, panel)
-    
+
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
@@ -1079,7 +1079,7 @@ local function buildUI()
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
         Text="NPC 方框 · 骨骼 · 距离", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, npcBox)
-        
+
     local NY = 26
     for _, pr in ipairs({
         {"NPC总开关", "npc".."Master"}, {"NPC绘制", "npc".."ESP"}, {"NPC方框", "npc".."Box"},
@@ -1121,7 +1121,7 @@ local function buildUI()
             npcBox.Visible = (name == "draw")
         end
     end
-    
+
     local ti=0
     for _,k in ipairs(order) do
         local btn = new("TextButton", {
@@ -1143,7 +1143,7 @@ local function buildUI()
         ti=ti+1
     end
     selectTab("draw")
-    
+
     do
         local popScale = new("UIScale", {Scale = 0.9}, panel)
         panel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1160,7 +1160,7 @@ local function buildUI()
         feelBox.Visible = v and currentTab ~= "draw"
         npcBox.Visible = v and currentTab == "draw"
     end
-    
+
     minBtn.Activated:Connect(function()
         isMin = not isMin
         if isMin then
@@ -1172,9 +1172,9 @@ local function buildUI()
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.6})
             savedPos = panel.Position
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.6})
-            
+
             if SnowLayer then SnowLayer.Visible = false end
-            
+
             task.delay(0.2, function()
                 if isMin then setContentVisible(false) end
             end)
@@ -1197,11 +1197,11 @@ local function buildUI()
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
-            
+
             if SnowLayer then SnowLayer.Visible = true end
         end
     end)
-    
+
     miniBtn.Activated:Connect(function()
         if isMin then
             isMin = false
@@ -1213,11 +1213,11 @@ local function buildUI()
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
-            
+
             if SnowLayer then SnowLayer.Visible = true end
         end
     end)
-    
+
     closeBtn.Activated:Connect(function()
         for i = 1, #BONE_LIST do
             pcall(function() destroySkeleton(BONE_LIST[i]) end)
@@ -1520,20 +1520,20 @@ local function getScreenBoundingBox(ch)
 
     local topPos = head.Position + Vector3.new(0, 0.5, 0)
     local botPos = root.Position - Vector3.new(0, 2.6, 0)
-    
+
     local spTop, onTop = cam:WorldToViewportPoint(topPos)
     local spBot, onBot = cam:WorldToViewportPoint(botPos)
-    
+
     if onTop and onBot and spTop.Z > 0 and spBot.Z > 0 then
         local minY = math.min(spTop.Y, spBot.Y)
         local maxY = math.max(spTop.Y, spBot.Y)
         local height = maxY - minY
-        local width = height * 0.42 
+        local width = height * 0.42
         local cx = (spTop.X + spBot.X) / 2
-        
+
         local minX = cx - width / 2
         local maxX = cx + width / 2
-        
+
         if math.abs(minX) < 5000 and math.abs(minY) < 5000 then
             return minX, minY, maxX, maxY
         end
@@ -2139,9 +2139,9 @@ end
 
 bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
-    
+
     updateSnow(dt)
-    
+
     local curCam = workspace.CurrentCamera
     if curCam ~= cam then
         cam = curCam
