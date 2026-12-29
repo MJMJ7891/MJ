@@ -1765,8 +1765,11 @@ CFG["aim".."Show"]   = true
 CFG["aimColor"]      = Color3.fromRGB(80, 255, 160)
 CFG["aim".."Lead"]   = 0.85
 CFG["aim".."Drop"]   = true
+CFG["aim".."Soft"]   = 0.35   -- 只把方向往目标掰 35%，1.0=完全对准目标。服务端容差小就保持低值
+CFG["aim".."MaxDeg"] = 0      -- >0 时偏角超过这个度数就不改（0=不限）
+CFG["aim".."WallCheck"] = true -- 起点到目标之间有墙就不改，免得子弹全打墙
 CFG["aim".."Mode"]   = "both"   -- vel=只改 startVel / dir=只改方向参数 / both=两个一起改
-CFG["aimLog"]        = false    -- 想看每次开火有几发弹就改 true
+CFG["aimLog"]        = true     -- 这次先开着：每次开火会打印偏角和距离，你把数字发我
 
 local function aimPointOf(ch)
     local rig = getRig(ch)
@@ -1792,6 +1795,19 @@ local function aimSolve(sp, goal, speed)
 end
 
 -- bag 是 { projectiles = {...}, ammoType = ... }，只改弹体自己带的字段 + 返回新方向
+local aimRayP = RaycastParams.new()
+aimRayP.FilterType = Enum.RaycastFilterType.Exclude
+
+local function aimBlocked(sp, goal2)
+    local ch = Players.LocalPlayer and Players.LocalPlayer.Character
+    aimRayP.FilterDescendantsInstances = ch and {ch} or {}
+    local okr, hit = pcall(function() return workspace:Raycast(sp, goal2 - sp, aimRayP) end)
+    if not okr or not hit then return false end
+    local d = (hit.Position - sp).Magnitude
+    local total = (goal2 - sp).Magnitude
+    return d > 0.5 and d < total - 2
+end
+
 local function aimPatchShot(bag, patchVel)
     local tgt = FOX.target
     if not (CFG["aim".."Master"] and tgt and tgt.Parent) then return nil end
@@ -1800,7 +1816,8 @@ local function aimPatchShot(bag, patchVel)
     local root = tgt:FindFirstChild("HumanoidRootPart")
     local lead = (root and root.AssemblyLinearVelocity) or Vector3.new(0, 0, 0)
     local list = bag.projectiles
-    local dir, count = nil, 0
+    local dir, count, skip = nil, 0, nil
+    local lastAng, lastDist = -1, -1
     for i = 1, #list do
         local pr = list[i]
         if type(pr) == "table" then
@@ -1808,27 +1825,46 @@ local function aimPatchShot(bag, patchVel)
             if typeof(sp) == "Vector3" and typeof(sv) == "Vector3" then
                 local speed = sv.Magnitude
                 if speed > 1 then
-                    local t = (goal - sp).Magnitude / speed
+                    lastDist = (goal - sp).Magnitude
+                    local t = lastDist / speed
                     local goal2 = goal + lead * (t * CFG["aim".."Lead"])
                     local nv
                     if CFG["aim".."Drop"] then
                         nv = aimSolve(sp, goal2, speed)
                     else
-                        local d = goal2 - sp
-                        nv = d.Magnitude > 0.01 and d.Unit * speed or nil
+                        local dd = goal2 - sp
+                        nv = dd.Magnitude > 0.01 and dd.Unit * speed or nil
                     end
                     if nv then
-                        if patchVel then pr.startVel = nv end
-                        dir = dir or nv.Unit
-                        count = count + 1
-                        pvPush(sp, nv)
+                        local ang = math.deg(math.acos(math.clamp(sv.Unit:Dot(nv.Unit), -1, 1)))
+                        if CFG["aim".."WallCheck"] and aimBlocked(sp, goal2) then
+                            skip = "挡墙"
+                        elseif CFG["aim".."MaxDeg"] > 0 and ang > CFG["aim".."MaxDeg"] then
+                            skip = string.format("超角%.1f>%d", ang, CFG["aim".."MaxDeg"])
+                        else
+                            local soft = CFG["aim".."Soft"]
+                            if soft < 0.999 then
+                                local u = sv.Unit:Lerp(nv.Unit, soft)
+                                if u.Magnitude > 0.001 then
+                                    nv = u.Unit * speed
+                                    ang = math.deg(math.acos(math.clamp(sv.Unit:Dot(nv.Unit), -1, 1)))
+                                end
+                            end
+                            if patchVel then pr.startVel = nv end
+                            dir = dir or nv.Unit
+                            count = count + 1
+                            lastAng = ang
+                            pvPush(sp, nv)
+                        end
                     end
                 end
             end
         end
     end
-    if CFG["aimLog"] and count > 0 then
-        print("[aim] -> " .. tostring(FOX.tname) .. "  本次弹数=" .. tostring(#list))
+    if CFG["aimLog"] and (count > 0 or skip) then
+        print(string.format("[aim] %s 弹数=%d 偏角=%.1f 距离=%.0f%s",
+            tostring(FOX.tname), #list, lastAng, lastDist,
+            skip and ("  跳过:" .. skip) or ""))
     end
     return dir
 end
