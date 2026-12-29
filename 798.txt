@@ -7,11 +7,12 @@ local lp  = P.LocalPlayer
 local cam = workspace.CurrentCamera
 local TweenService = game:GetService("TweenService")
 
--- 统一投影：GUI 用的是 IgnoreGuiInset=true 的屏幕坐标，Drawing 也是屏幕坐标，
--- 所以一律走 WorldToScreenPoint，避免 WorldToViewportPoint 少掉顶部 inset 造成的整体偏移。
+-- 投影统一：屏幕方框用的是 GUI 坐标（实测与 WorldToViewportPoint 一致），
+-- 骨骼/圈/弹道如果走 Drawing，和执行器那边的基准可能差一条状态栏，所以默认全走 GUI 帧，
+-- 这样框、骨骼、圈用的是同一套坐标，不会再错位。
 local OFF_X, OFF_Y = 0, 0
 local function toScreen(world)
-    local s, on = cam:WorldToScreenPoint(world)
+    local s, on = cam:WorldToViewportPoint(world)
     if on and s.Z > 0 then
         return Vector2.new(s.X + OFF_X, s.Y + OFF_Y)
     end
@@ -65,6 +66,7 @@ CFG["foxRadius"]         = 220
 CFG["foxColor"]          = Color3.fromRGB(255, 70, 70)
 CFG["offX"]              = 0
 CFG["offY"]              = 0
+CFG["useDrawing"]        = false   -- false=全部用 GUI 帧画（和方框同一套坐标，永不偏移）
 OFF_X, OFF_Y = CFG["offX"], CFG["offY"]
 local BT_DIAG = nil
 
@@ -690,7 +692,7 @@ do
         t.Visible = false; t.Thickness = 1; t.Color = Color3.new(1,1,1); t.Transparency = 1
         t:Remove()
     end)
-    if ok then BoneDrawing = Drawing end
+    if ok and CFG["useDrawing"] then BoneDrawing = Drawing end
 end
 
 local function createBoneRenderer()
@@ -1277,7 +1279,7 @@ do
         l.Visible = false
         l:Remove()
     end)
-    BT_MODE = ok and "drawing" or "frame"
+    BT_MODE = (ok and CFG["useDrawing"]) and "drawing" or "frame"
 end
 
 local function isBulletName(name)
@@ -1506,7 +1508,7 @@ end))
 -- FOX 圈：屏幕中心 FOV 圈 + 锁定线（线指向圈内离准星最近的目标）
 --==================================================================
 local FOX = { ready = false, mode = nil, target = nil, tname = "" }
-local foxRing, foxLine, foxRingFrame, foxRingStroke, foxLineFrame
+local foxRing, foxLine, foxRingFrame, foxRingStroke, foxRingCorner, foxLineFrame
 
 do
     local ok = pcall(function()
@@ -1514,7 +1516,7 @@ do
         c.Visible = false
         c:Remove()
     end)
-    FOX.mode = ok and "drawing" or "frame"
+    FOX.mode = (ok and CFG["useDrawing"]) and "drawing" or "frame"
 end
 
 local function foxPrepare()
@@ -1532,7 +1534,7 @@ local function foxPrepare()
     else
         foxRingFrame = new("Frame", {BackgroundTransparency = 1, Visible = false, ZIndex = 20}, GUI)
         foxRingStroke = new("UIStroke", {Thickness = 1.5, Color = CFG["foxColor"]}, foxRingFrame)
-        corner(foxRingFrame, 400)
+        foxRingCorner = corner(foxRingFrame, 400)
         foxLineFrame = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
             BackgroundColor3 = CFG["foxColor"], Visible = false, ZIndex = 20}, GUI)
     end
@@ -1573,7 +1575,7 @@ local function foxDraw(center, radius, target)
             f.Visible = true
             f.Size = UDim2.fromOffset(radius * 2, radius * 2)
             f.Position = UDim2.fromOffset(center.X - radius, center.Y - radius)
-            corner(f, radius)
+            if foxRingCorner then foxRingCorner.CornerRadius = UDim.new(0, radius) end
             foxRingStroke.Color = col
         else
             f.Visible = false
