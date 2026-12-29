@@ -564,7 +564,8 @@ local function buildUI()
         {"FOX 圈", "fox".."Master"},
         {"锁定线", "fox".."Line"},
         {"命中锁定", "aim".."Master"},
-        {"原样重发", "aim".."Pass"},
+        {"相机吸附", "aim".."Cam"},
+        {"改包重定向", "aim".."Packet"},
         {"副本改包", "aim".."Clone"},
     }) do
         makeSwitch(pages.track, ty, pair[1], pair[2]); ty = ty + 28
@@ -1906,6 +1907,8 @@ CFG["aim".."Drop"]   = true
 CFG["aim".."Soft"]   = 1   -- 只把方向往目标掰 35%，1.0=完全对准目标。服务端容差小就保持低值
 CFG["aim".."MaxDeg"] = 0      -- >0 时偏角超过这个度数就不改（0=不限）
 CFG["aim".."WallCheck"] = true -- 起点到目标之间有墙就不改，免得子弹全打墙
+CFG["aim".."Cam"]    = true     -- 相机吸附：把镜头转到目标身上，让游戏自己算出这一枪（不改包，别人看得见）
+CFG["aim".."Packet"] = false    -- 旧的改包重定向，实测服务端判、别人看不见，默认关掉
 CFG["aim".."Clone"]  = false     -- 只改复制出来的包，绝不碰游戏自己那张表（它发完可能还要读）
 CFG["aim".."Pass"]   = false    -- 自检：重新组一遍参数但一个值都不改，用来查“是不是这条通路本身有问题”
 CFG["aim".."Mode"]   = "vel"    -- vel=只改 startVel（默认，最不容易被丢）/ dir=只改方向参数 / both=两个一起改
@@ -2047,6 +2050,37 @@ local function aimPatchShot(bag, patchVel)
     return dir, clone, restore
 end
 
+--==================================================================
+-- 相机吸附：状态包 gxyp4 每帧都在上报 turned（视角），服务端拿它跟射击方向比对。
+-- 所以改包必被丢；唯一被服务端承认的做法是“真的把视角转过去”——镜头对准目标，
+-- 游戏自己算出的方向和上报的 turned 一致，别人也看得见。
+--==================================================================
+local aimCamOK = false
+local function camAimStep()
+    if DEAD or not GUI then return end
+    if not (CFG["aim".."Master"] and CFG["aim".."Cam"]) then return end
+    local tgt = FOX.target
+    if not (tgt and tgt.Parent) then return end
+    local goal = aimPointOf(tgt)
+    if not goal then return end
+    local c = workspace.CurrentCamera
+    if not c then return end
+    local pos = c.CFrame.Position
+    local d = goal - pos
+    if d.Magnitude < 1 then return end
+    local nd = d.Unit
+    if c.CFrame.LookVector:Dot(nd) > 0.99985 then return end
+    c.CFrame = CFrame.lookAt(pos, goal)
+end
+
+if RunService.BindToRenderStep then
+    pcall(function()
+        RunService:BindToRenderStep("foxcam", Enum.RenderPriority.Camera.Value + 1, function()
+            pcall(camAimStep)
+        end)
+    end)
+end
+
 local aimHooked = false
 local function aimHook()
     if aimHooked then return end
@@ -2062,7 +2096,7 @@ local function aimHook()
                 pcall(capAdd, self, method, ...)
             end
             if (method == "FireServer" or method == "InvokeServer")
-                and not checkcaller() and CFG["aim".."Master"] then
+                and not checkcaller() and CFG["aim".."Packet"] then
                 -- 整段包在 pcall 里：改包出错也照常把这一次射击放出去，绝不吞包
                 local src = table.pack(...)
                 if CFG["aim".."Pass"] then
