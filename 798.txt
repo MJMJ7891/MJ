@@ -36,6 +36,7 @@ local isMin = false
 local randGlobalKey = "Tl"..tostring(math.random(100000,999999))
 local randGuiName = "g"..tostring(math.random(100000,999999))
 
+local G_STAT = { hook = false, samples = 0, fit = false, tgt = "-", ang = 0, err = "" }
 local CFG = {}
 CFG["enable".."ESP"]   = true
 CFG["box"]         = true
@@ -631,6 +632,21 @@ local function buildUI()
         BackgroundTransparency=1,Text="追踪 0",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, pages.track)
+
+    local stLabel = new("TextLabel", {Size=UDim2.new(1,0,0,26),Position=UDim2.fromOffset(2,ty + 20),
+        BackgroundTransparency=1,Text="",Font=Enum.Font.Code,TextSize=8,TextColor3=SUB_TEXT_COLOR,
+        TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
+        TextWrapped=true,ZIndex=11}, pages.track)
+    local stAccum = 0
+    bind(RS.RenderStepped:Connect(function(dt)
+        if not pages.track.Visible then return end
+        stAccum = stAccum + dt
+        if stAccum < 0.3 then return end
+        stAccum = 0
+        stLabel.Text = string.format("挂包%s 样本%d%s\n锁:%s 偏角%.1f\n%s",
+            G_STAT.hook and "OK" or "NO", G_STAT.samples, G_STAT.fit and " 就绪" or "",
+            G_STAT.tgt, G_STAT.ang, G_STAT.err ~= "" and ("错:" .. G_STAT.err) or "")
+    end))
 
     -- 抓包页：抓包开关 + 清空 + 记录列表
     makeSwitch(pages.cap, 0, "抓包开关", "capOn")
@@ -1456,8 +1472,28 @@ local function addBullet(p)
 end
 
 local function scanBullets()
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") and looksBullet(d) then addBullet(d) end
+    -- 只扫前两层 + 在场角色。整个 workspace:GetDescendants() 在手机上会卡好几秒
+    local t0 = os.clock()
+    local function walk(inst, depth)
+        if os.clock() - t0 > 0.02 then return end
+        if inst:IsA("BasePart") then
+            if looksBullet(inst) then addBullet(inst) end
+            return
+        end
+        if depth > 2 then return end
+        for _, c in ipairs(inst:GetChildren()) do
+            walk(c, depth + 1)
+            if os.clock() - t0 > 0.02 then return end
+        end
+    end
+    walk(workspace, 0)
+    for _, pl in ipairs(P:GetPlayers()) do
+        local ch = pl.Character
+        if ch then
+            for _, c in ipairs(ch:GetChildren()) do
+                if c:IsA("BasePart") and looksBullet(c) then addBullet(c) end
+            end
+        end
     end
 end
 
@@ -1640,7 +1676,8 @@ bind(RS.RenderStepped:Connect(function(dt)
     if btAccum < 1 / BT_HZ then return end
     btAccum = 0
     if cam ~= workspace.CurrentCamera then cam = workspace.CurrentCamera end
-    local ok = pcall(updateBullets)
+    local ok = pcall(function() updateBullets() end) or false
+    if not ok then G_STAT.err = "追踪出错" end
     if not ok then btHideFrom(0) end
 end))
 
@@ -1808,7 +1845,7 @@ bind(RS.RenderStepped:Connect(function(dt)
     foxAccum = 0
     if cam ~= workspace.CurrentCamera then cam = workspace.CurrentCamera end
     local ok = pcall(updateFox)
-    if not ok then foxHide() end
+    if not ok then foxHide(); G_STAT.err = "FOX出错" end
 end))
 
 --==================================================================
@@ -1891,7 +1928,7 @@ bind(RS.RenderStepped:Connect(function(dt)
     pvAccum = pvAccum + dt
     if pvAccum < 1 / 30 then return end
     pvAccum = 0
-    pcall(updatePreview)
+    if not pcall(updatePreview) then G_STAT.err = "弹道预览出错" end
 end))
 
 --==================================================================
@@ -2044,6 +2081,10 @@ local function aimPatchShot(bag, patchVel)
             end
         end
     end
+    if count > 0 then
+        G_STAT.tgt = tostring(FOX.tname)
+        G_STAT.ang = lastAng
+    end
     if CFG["aimLog"] and (count > 0 or skip) then
         print(string.format("[aim][%s] %s 弹数=%d 偏角=%.1f 距离=%.0f%s",
             tostring(CFG["aim".."Mode"] or "vel"), tostring(FOX.tname), #list, lastAng, lastDist,
@@ -2152,6 +2193,8 @@ local function viewPush(t, look)
     VIEW.s[#VIEW.s + 1] = {t = t, y = y, p = pi}
     if #VIEW.s > 60 then table.remove(VIEW.s, 1) end
     viewFit()
+    G_STAT.samples = #VIEW.s
+    G_STAT.fit = (VIEW.fx ~= nil and VIEW.fy ~= nil)
 end
 
 local function viewMake(t, dir)
@@ -2277,6 +2320,7 @@ local function aimHook()
         end)
     end)
     aimHooked = ok
+    G_STAT.hook = ok
     if ok then
         print("[aim] 已挂发射包")
     else
