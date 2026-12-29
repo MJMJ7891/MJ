@@ -517,6 +517,33 @@ local function buildUI()
         makeSwitch(pages.track, ty, pair[1], pair[2]); ty = ty + 28
     end
 
+    -- 吸附强度（Soft）现场调节：0 → 1，每点一下 ±0.05
+    local softLabel = new("TextLabel", {
+        Size = UDim2.new(0, 86, 0, 12), Position = UDim2.fromOffset(2, ty + 6),
+        BackgroundTransparency = 1, Text = string.format("吸附强度 %.2f", CFG["aim".."Soft"]),
+        Font = Enum.Font.Gotham, TextSize = 9, TextColor3 = SUB_TEXT_COLOR,
+        TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 11}, pages.track)
+
+    local function setSoft(v)
+        v = math.floor(math.clamp(v, 0, 1) * 20 + 0.5) / 20
+        CFG["aim".."Soft"] = v
+        softLabel.Text = string.format("吸附强度 %.2f", v)
+    end
+
+    local softMinus = new("TextButton", {
+        Size = UDim2.new(0, 18, 0, 16), Position = UDim2.fromOffset(88, ty + 2),
+        BackgroundColor3 = ELEM_BG, Text = "-", TextColor3 = SUB_TEXT_COLOR,
+        Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = false, ZIndex = 12}, pages.track)
+    corner(softMinus, 4)
+    local softPlus = new("TextButton", {
+        Size = UDim2.new(0, 18, 0, 16), Position = UDim2.fromOffset(108, ty + 2),
+        BackgroundColor3 = ELEM_BG, Text = "+", TextColor3 = ACCENT,
+        Font = Enum.Font.GothamBold, TextSize = 12, AutoButtonColor = false, ZIndex = 12}, pages.track)
+    corner(softPlus, 4)
+    softMinus.MouseButton1Click:Connect(function() setSoft(CFG["aim".."Soft"] - 0.05) end)
+    softPlus.MouseButton1Click:Connect(function() setSoft(CFG["aim".."Soft"] + 0.05) end)
+    ty = ty + 26
+
     BT_DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,ty + 4),
         BackgroundTransparency=1,Text="追踪 0",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
