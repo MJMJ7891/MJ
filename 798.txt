@@ -5,61 +5,9 @@ local P   = game:GetService("Players")
 local RS  = game:GetService("RunService")
 local lp  = P.LocalPlayer
 local cam = workspace.CurrentCamera
-local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local function tw(o, t, props) TweenService:Create(o, t, props):Play() end
-
-local function safeGlobal(name)
-    local ok, v = pcall(function() return getgenv()[name] end)
-    if ok and v ~= nil then return v end
-    local ok2, v2 = pcall(function() return _G[name] end)
-    if ok2 and v2 ~= nil then return v2 end
-    return nil
-end
-
--- ==================== 过检测模块 ====================
-local function antiDetection()
-    if not safeGlobal("checkcaller") or not safeGlobal("newcclosure") then return end
-    local checkcaller = safeGlobal("checkcaller")
-    local newcclosure = safeGlobal("newcclosure")
-    local hookfunction = safeGlobal("hookfunction")
-
-    if hookfunction then
-        pcall(function()
-            local oldHook = hookfunction
-            hookfunction = newcclosure(function(target, hook)
-                if checkcaller() then return oldHook(target, hook) end
-                return target
-            end)
-        end)
-    end
-
-    local LogService = game:GetService("LogService")
-    pcall(function()
-        local oldGetLog = LogService.GetLogHistory
-        LogService.GetLogHistory = newcclosure(function(...)
-            if checkcaller() then return oldGetLog(...) end
-            return {}
-        end)
-    end)
-
-    if Drawing then
-        pcall(function()
-            local DrawingIndex = getrawmetatable and getrawmetatable(Drawing)
-            if DrawingIndex then
-                local oldIndex = DrawingIndex.__index
-                setreadonly(DrawingIndex, false)
-                DrawingIndex.__index = newcclosure(function(self, k)
-                    return oldIndex(self, k)
-                end)
-                setreadonly(DrawingIndex, true)
-            end
-        end)
-    end
-end
-pcall(antiDetection)
--- ====================================================
 
 local function guiParent()
     local hiddenGui = nil
@@ -72,31 +20,22 @@ local function guiParent()
     return pg
 end
 
+local isMin = false
 local randGlobalKey = "Tl"..tostring(math.random(100000,999999))
 local randGuiName = "g"..tostring(math.random(100000,999999))
-local randBallPrefix = "b"..tostring(math.random(100000,999999))
 
 local CFG = {}
 CFG["enable".."ESP"]   = true
-CFG["aim".."Assist"]   = true
 CFG["box"]         = true
 CFG["skeleton"]    = true
 CFG["name"]        = true
 CFG["health"]      = true
 CFG["distance"]    = true
 CFG["weaponESP"]   = true
-CFG["color"]       = Color3.fromRGB(255, 60, 60)
 CFG["vis".."Color"]    = Color3.fromRGB(0, 255, 100)
 CFG["skelOccludedColor"]   = Color3.fromRGB(120,120,120)
-CFG["fov"]         = 85
-CFG["show".."Fov"]     = true
-CFG["aim".."Visible"]  = true
-CFG["show".."Ball"]    = true
-CFG["hide".."BallUI"]  = false
-CFG["showSnow"]        = true
 CFG["npc".."Master"]   = true
-CFG["npc".."ESP"]      = true
-CFG["npc".."Aim"]      = true
+CFG["npc".."ESP"]      = false
 CFG["npc".."Box"]      = true
 CFG["npc".."Name"]     = true
 CFG["npc".."Health"]   = true
@@ -104,280 +43,22 @@ CFG["npc".."Skeleton"] = true
 CFG["npc".."Weapon"]   = true
 CFG["npc".."Boss"]     = true
 CFG["npc".."BossOnly"] = false
-CFG["npc".."BossAim"]  = true
-CFG["saOn"]        = false
-CFG["saHead"]      = true
-CFG["saTeam"]      = true
-CFG["saWall"]      = true
-CFG["saShowFov"]   = false
-CFG["saTracer"]    = true
-CFG["saNPC"]       = true
-CFG["saFov"]       = 130
-CFG["saChance"]    = 100
-CFG["ballSize"]    = 38
-CFG["smooth"]      = 20
-CFG["pred"]        = 0
-CFG["recoil"]      = 0
-CFG["scope".."Fov"]    = 45
-CFG["scope".."Hold"]   = true
-CFG["scope".."AutoAim"]= true
-CFG["item".."ESP"]     = false
-CFG["item".."Trash"]   = false
-CFG["item".."Bin"]     = false
-CFG["item".."Drop"]    = false
-CFG["item".."Barrel"]  = false
-CFG["item".."Crate"]   = false
-CFG["item".."Mil"]     = false
-CFG["item".."Sulfur"]  = false
-CFG["item".."Metal"]   = false
-CFG["item".."Stone"]   = false
-CFG["item".."Wood"]    = false
-CFG["item".."Food"]    = true
-
--- ==================== cm29v 体型/状态 ====================
-local TURN_INFO = {
-    pitch = 0, yaw = 0, roll = 0, valid = false,
-    state = {
-        ducked = false, flying = false, sprinting = false, aiming = false,
-        onground = true, ducking = 0, waterLevel = 0, onLadder = false,
-    },
-}
-
-CFG.turnedShow = false
-CFG.turnedAim  = false
-CFG.turnedSA   = false
-CFG.turnedHUD  = false
-
-local function parseTurnData(data)
-    if type(data) ~= "table" then return end
-    local turned = data.turned
-    if typeof(turned) == "Vector3" then
-        TURN_INFO.pitch = turned.X
-        TURN_INFO.yaw   = turned.Y % 360
-        TURN_INFO.roll  = turned.Z
-        TURN_INFO.valid = true
-    end
-    local st = data.modelState
-    if type(st) == "table" then
-        TURN_INFO.state.ducked     = st.ducked     == true
-        TURN_INFO.state.flying     = st.flying     == true
-        TURN_INFO.state.sprinting  = st.sprinting  == true
-        TURN_INFO.state.aiming     = st.aiming     == true
-        TURN_INFO.state.onground   = st.onground   ~= false
-        TURN_INFO.state.ducking    = tonumber(st.ducking)    or 0
-        TURN_INFO.state.waterLevel = tonumber(st.waterLevel) or 0
-        TURN_INFO.state.onLadder   = st.onLadder   == true
-    end
-end
-
-local function processPacketCapture(self, args)
-    local okN, selfName = pcall(function() return self.Name end)
-    local name = okN and selfName or ""
-    local d = args and args[1]
-    if name == "cm29v" then
-        pcall(parseTurnData, d)
-    elseif type(d) == "table" and (d.turned or d.eyeRot) and d.modelState then
-        pcall(parseTurnData, d)
-    end
-end
-
-do
-    local _hm  = safeGlobal("hookmetamethod")
-    local _nc  = safeGlobal("newcclosure") or function(f) return f end
-    local _cc  = safeGlobal("checkcaller") or function() return false end
-    local _gnm = safeGlobal("getnamecallmethod")
-    if _hm and _gnm then
-        local _old
-        local okHook = pcall(function()
-            _old = _hm(game, "__namecall", _nc(function(self, ...)
-                local method = _gnm()
-                if method == "FireServer" or method == "InvokeServer" then
-                    if not _cc() then
-                        local args = { ... }
-                        pcall(processPacketCapture, self, args)
-                    end
-                end
-                if type(_old) == "function" then
-                    return _old(self, ...)
-                end
-                return nil
-            end))
-        end)
-        if not okHook then _old = nil end
-    end
-end
-
-local function getAimMods()
-    local st = TURN_INFO.state
-    local sm, fm, pb = 1, 1, 0
-    if st.ducked or st.ducking > 0.5 then
-        sm = 0.70; fm = 0.85
-    end
-    if st.flying then
-        fm = fm * 1.30
-    end
-    if st.sprinting then
-        pb = 50
-    end
-    if st.aiming then
-        sm = sm * 0.80
-    end
-    if st.onLadder then
-        fm = 0
-    end
-    if st.waterLevel > 0 then
-        fm = fm * 0.90
-    end
-    return sm, fm, pb
-end
--- ========================================================
-
-local FOV_MIN, FOV_MAX = 30, 400
-local ITEM_MAX  = 100
+CFG["bullet".."Master"]  = true
+CFG["bullet".."Tracer"]  = true
+CFG["bullet".."Hit"]     = true
+CFG["bulletColor"]       = Color3.fromRGB(255, 215, 80)
+CFG["fox".."Master"]     = true
+CFG["fox".."Circle"]     = true
+CFG["fox".."Line"]       = true
+CFG["foxRadius"]         = 220
+CFG["foxColor"]          = Color3.fromRGB(255, 70, 70)
+local BT_DIAG = nil
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
-local SCOPE_COLOR = Color3.fromRGB(50, 210, 140)
-local BG_DARK = Color3.fromRGB(20, 24, 35)
 local PANEL_BG = Color3.fromRGB(25, 30, 42)
 local ELEM_BG = Color3.fromRGB(52, 62, 82)
 local TEXT_COLOR = Color3.fromRGB(255, 255, 255)
 local SUB_TEXT_COLOR = Color3.fromRGB(170, 180, 200)
-
-local WEAPON_CN = {
-    ["rock"]="石头", ["stone"]="石头", ["boulder"]="大石头", ["bone"]="骨头",
-    ["bone fragment"]="骨片", ["sharp rock"]="尖石", ["club"]="木棒",
-    ["wooden club"]="木棒", ["bone club"]="骨棒", ["mace"]="钉锤",
-    ["spiked club"]="钉棒", ["hammer"]="锤", ["sledgehammer"]="大锤",
-    ["war hammer"]="战锤", ["mallet"]="木槌", ["spear"]="矛",
-    ["stone spear"]="石矛", ["wooden spear"]="木矛", ["wood spear"]="木矛",
-    ["iron spear"]="铁矛", ["bronze spear"]="青铜矛", ["metal spear"]="金属矛",
-    ["bone spear"]="骨矛", ["sharpened stick"]="削尖木棍", ["knife"]="刀",
-    ["stone knife"]="石刀", ["wood knife"]="木刀", ["wooden knife"]="木刀",
-    ["bone knife"]="骨刀", ["metal knife"]="金属刀", ["iron knife"]="铁刀",
-    ["shiv"]="尖刀", ["sharp knife"]="利刀", ["sword"]="剑",
-    ["iron sword"]="铁剑", ["bronze sword"]="青铜剑", ["metal sword"]="金属剑",
-    ["steel sword"]="钢剑", ["long sword"]="长剑", ["machete"]="砍刀",
-    ["cleaver"]="切肉刀", ["kukri"]="弯刀", ["hatchet"]="手斧",
-    ["axe"]="斧", ["stone axe"]="石斧", ["metal axe"]="金属斧",
-    ["steel axe"]="钢斧", ["iron axe"]="铁斧", ["battle axe"]="战斧",
-    ["fire axe"]="消防斧", ["pickaxe"]="镐", ["stone pickaxe"]="石镐",
-    ["metal pickaxe"]="金属镐", ["steel pickaxe"]="钢镐", ["iron pickaxe"]="铁镐",
-    ["war axe"]="战斧", ["tomahawk"]="战斧", ["chainsaw"]="电锯",
-    ["crowbar"]="撬棍", ["bat"]="棒球棍", ["baton"]="警棍",
-    ["scythe"]="镰刀", ["wrench"]="扳手", ["pipe"]="管道",
-    ["metal pipe"]="金属管", ["baseball bat"]="棒球棍", ["spiked bat"]="钉棒",
-    ["bow"]="弓", ["wooden bow"]="木弓", ["crossbow"]="十字弩",
-    ["arrow"]="箭", ["compound bow"]="复合弓", ["long bow"]="长弓",
-    ["pistol"]="手枪", ["revolver"]="左轮", ["python"]="蟒蛇左轮",
-    ["glock"]="格洛克", ["m1911"]="M1911", ["deagle"]="沙漠之鹰",
-    ["handgun"]="手枪", ["semi pistol"]="半自动手枪", ["gun"]="枪",
-    ["rifle"]="步枪", ["sniper"]="狙击枪", ["shotgun"]="霰弹枪",
-    ["smg"]="冲锋枪", ["machine gun"]="机枪", ["ak"]="AK",
-    ["ak47"]="AK47", ["ak74"]="AK74", ["ak74u"]="AK74U",
-    ["ar"]="AR", ["ar15"]="AR15", ["m4"]="M4", ["m4a1"]="M4A1",
-    ["m16"]="M16", ["m14"]="M14", ["m249"]="M249", ["m60"]="M60",
-    ["uzi"]="乌兹", ["mp5"]="MP5", ["mp40"]="MP40", ["p90"]="P90",
-    ["vector"]="维克托", ["scorpion"]="蝎式", ["skorpion"]="蝎式",
-    ["pkm"]="PKM", ["rpk"]="RPK", ["lmg"]="轻机枪", ["hmg"]="重机枪",
-    ["barret"]="巴雷特", ["barrett"]="巴雷特", ["awp"]="AWP", ["awm"]="AWM",
-    ["kar98"]="Kar98", ["kar98k"]="Kar98K", ["mosin"]="莫辛纳甘",
-    ["remington"]="雷明顿", ["double barrel"]="双管霰弹", ["double barrel shotgun"]="双管霰弹",
-    ["pump shotgun"]="泵动霰弹", ["pump action"]="泵动", ["semi auto"]="半自动",
-    ["semi automatic rifle"]="半自动步枪", ["bolt action"]="栓动",
-    ["bolt action rifle"]="栓动步枪", ["assault rifle"]="突击步枪",
-    ["battle rifle"]="战斗步枪", ["nail gun"]="钉枪", ["nailgun"]="钉枪",
-    ["salvaged python"]="废土蟒蛇", ["salvaged ak47"]="废土AK47",
-    ["salvaged ak47u"]="废土AK47U", ["salvaged ak74u"]="废土AK74U",
-    ["salvaged pipe"]="废土管道枪", ["salvaged pipe rifle"]="废土管道步枪",
-    ["salvaged pipe shotgun"]="废土管道霰弹", ["salvaged smg"]="废土冲锋枪",
-    ["salvaged pump"]="废土泵动霰弹", ["salvaged pump action"]="废土泵动霰弹",
-    ["salvaged skorpion"]="废土蝎式", ["salvaged rifle"]="废土步枪",
-    ["salvaged pistol"]="废土手枪", ["military pkm"]="军规PKM",
-    ["military m4a1"]="军规M4A1", ["military barret"]="军规巴雷特",
-    ["military barrett"]="军规巴雷特", ["military ak47"]="军规AK47",
-    ["military ak74"]="军规AK74", ["military rifle"]="军规步枪",
-    ["military shotgun"]="军规霰弹", ["military sniper"]="军规狙击枪",
-    ["military pistol"]="军规手枪", ["improvised"]="简易",
-    ["improvised rifle"]="简易步枪", ["improvised pistol"]="简易手枪",
-    ["improvised bow"]="简易弓", ["improvised spear"]="简易矛",
-    ["improvised knife"]="简易刀", ["grenade"]="手雷",
-    ["frag grenade"]="破片手雷", ["molotov"]="燃烧瓶",
-    ["molotov cocktail"]="燃烧瓶", ["lighter"]="打火机",
-    ["teargas"]="催泪弹", ["smoke"]="烟雾弹", ["smoke grenade"]="烟雾弹",
-    ["flash"]="闪光弹", ["flashbang"]="闪光弹", ["pipe bomb"]="管道炸弹",
-    ["c4"]="C4", ["tool"]="工具", ["weapon"]="武器", ["pick"]="镐",
-    ["torch"]="火把", ["flare"]="信号弹", ["shovel"]="铲子",
-    ["stone shovel"]="石铲", ["repair tool"]="修理工具",
-    ["building hammer"]="建造锤", ["flashlight"]="手电筒",
-    ["binoculars"]="望远镜", ["bandage"]="绷带", ["medkit"]="医疗包",
-    ["apple"]="苹果", ["berry"]="浆果", ["mushroom"]="蘑菇",
-    ["water bottle"]="水瓶", ["canteen"]="水壶", ["fur"]="兽皮",
-    ["cloth"]="布料", ["leather"]="皮革", ["rope"]="绳子",
-    ["wood"]="木头", ["stone chunk"]="石块", ["metal fragment"]="金属碎片",
-    ["scrap"]="废料",
-}
-
-local WEAPON_LIST = {}
-for k in pairs(WEAPON_CN) do table.insert(WEAPON_LIST, k) end
-table.sort(WEAPON_LIST, function(a, b) return #a > #b end)
-
-local function translateWeapon(name)
-    if not name or name == "" then return "未知武器" end
-    local ln = string.lower(name):gsub("^%s*(.-)%s*$", "%1")
-    if WEAPON_CN[ln] then return WEAPON_CN[ln] end
-    for _, kw in ipairs(WEAPON_LIST) do
-        if ln:find(kw, 1, true) then return WEAPON_CN[kw] end
-    end
-    return "未知武器"
-end
-
-local ATTACHMENT_KEYWORDS = {
-    "scope", "sight", "optic", "red dot", "holo", "acog",
-    "mag", "magazine", "clip", "ammo",
-    "grip", "foregrip", "handguard",
-    "silencer", "suppressor", "muzzle", "flash hider", "brake",
-    "stock", "barrel", "receiver", "rail", "mount",
-    "laser", "flashlight", "light", "sling", "bipod",
-    "part", "piece", "attachment", "bolt", "screw", "nut", "pin", "weld", "motor", "grip", "hitbox",
-    "瞄", "镜", "弹匣", "握把", "消音", "枪口", "枪托", "枪管", "零件", "部件"
-}
-
-local function isAttachmentName(n)
-    if not n or n == "" then return true end
-    local ln = string.lower(n)
-    for _, kw in ipairs(ATTACHMENT_KEYWORDS) do
-        if ln:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function getWeaponName(char)
-    if not char then return nil end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if tool and tool.Name and tool.Name ~= "" and not isAttachmentName(tool.Name) then
-        return tool.Name
-    end
-    for _, mn in ipairs({"RightHand", "Right Arm", "LeftHand", "Left Arm"}) do
-        local m = char:FindFirstChild(mn, true)
-        if m and m:IsA("BasePart") then
-            for _, c in ipairs(m:GetChildren()) do
-                if c:IsA("Model") and c:FindFirstChild("Handle") then
-                    if c.Name and c.Name ~= "" and not isAttachmentName(c.Name) then
-                        return c.Name
-                    end
-                elseif c:IsA("BasePart") and c.Name and c.Name ~= "" and not isAttachmentName(c.Name) then
-                    return c.Name
-                end
-            end
-        end
-    end
-    for _, c in ipairs(char:GetDescendants()) do
-        if c:IsA("Tool") and c.Name and c.Name ~= "" and not isAttachmentName(c.Name) then
-            return c.Name
-        end
-    end
-    return nil
-end
 
 local NPC_TRANSLATE = {
     { "military sniper",  "军方狙击手" }, { "military soldier", "军方士兵" },
@@ -411,13 +92,8 @@ local function isBossName(name)
     return false
 end
 
-local NPC_KEYWORDS = {
-    "military", "boss", "boar", "wolf", "bear", "deer", "zombie",
-    "bandit", "raider", "scientist", "cultist", "turret", "guard",
-    "npc"
-}
-
 if _G[randGlobalKey] then pcall(_G[randGlobalKey]) end
+
 local GUI, DEAD = nil, false
 local cons = {}
 local function bind(c) table.insert(cons, c); return c end
@@ -432,481 +108,180 @@ end
 local function corner(p, r) return new("UICorner", { CornerRadius = UDim.new(0, r) }, p) end
 local function stroke(p, c, t) return new("UIStroke", { Color = c, Thickness = t or 1 }, p) end
 
--- ==================== 通用骨骼解析器 ====================
-local BONES = {
-    {"Head", "neck"},
-    {"neck", "pelvis"},
-    {"neck", "lshoulder"},{"lshoulder", "lelbow"},{"lelbow", "lhand"},
-    {"neck", "rshoulder"},{"rshoulder", "relbow"},{"relbow", "rhand"},
-    {"pelvis", "lhip"},{"lhip", "lknee"},{"lknee", "lfoot"},
-    {"pelvis", "rhip"},{"rhip", "rknee"},{"rknee", "rfoot"},
-}
+--==================================================================
+-- 通用体型解析
+-- 不再按 R6 / R15 / 具体部件名硬匹配：直接读角色自身的 Motor6D 关节图，
+-- 骨骼线段 = 关节枢轴 -> 子部件远端，任何体型包（含 cm29v 这类自定义包）都能画。
+--==================================================================
+local RIG = setmetatable({}, { __mode = "k" })   -- character -> rig
+local RIG_TTL = 2.5
 
-local function getPartByNames(m, names)
-    for _, n in ipairs(names) do
-        local p = m:FindFirstChild(n, true)
-        if p and p:IsA("BasePart") then return p end
-    end
-    return nil
+local CORNER = {}
+for i = 1, 8 do
+    CORNER[i] = Vector3.new(
+        (i % 2 == 1) and 1 or -1,
+        (math.floor(i / 2) % 2 == 1) and 1 or -1,
+        (i > 4) and 1 or -1
+    )
 end
 
-local function parseStandard(m)
-    local pts = {}
-    local head = getPartByNames(m, {"Head", "head"})
-    if head then pts.Head = head.Position end
-
-    local upper = getPartByNames(m, {"UpperTorso", "Torso", "Chest", "chest", "Spine"})
-    local lower = getPartByNames(m, {"LowerTorso", "Hips", "Pelvis", "pelvis", "Torso"})
-    if upper then
-        pts.neck = upper.Position + Vector3.new(0, upper.Size.Y * 0.5, 0)
-    end
-    if lower then
-        pts.pelvis = lower.Position - Vector3.new(0, lower.Size.Y * 0.5, 0)
-    elseif upper then
-        pts.pelvis = upper.Position - Vector3.new(0, upper.Size.Y * 0.6, 0)
-    end
-
-    local lu = getPartByNames(m, {"LeftUpperArm", "Left Arm", "LeftArm", "LeftShoulder"})
-    local ll = getPartByNames(m, {"LeftLowerArm", "Left ForeArm", "LeftForeArm"})
-    local lh = getPartByNames(m, {"LeftHand", "Left Hand"})
-    local ru = getPartByNames(m, {"RightUpperArm", "Right Arm", "RightArm", "RightShoulder"})
-    local rl = getPartByNames(m, {"RightLowerArm", "Right ForeArm", "RightForeArm"})
-    local rh = getPartByNames(m, {"RightHand", "Right Hand"})
-
-    local lul = getPartByNames(m, {"LeftUpperLeg", "Left Leg", "LeftLeg", "LeftThigh"})
-    local lll = getPartByNames(m, {"LeftLowerLeg", "Left Shin", "LeftShin"})
-    local lf = getPartByNames(m, {"LeftFoot", "Left Foot"})
-    local rul = getPartByNames(m, {"RightUpperLeg", "Right Leg", "RightLeg", "RightThigh"})
-    local rll = getPartByNames(m, {"RightLowerLeg", "Right Shin", "RightShin"})
-    local rf = getPartByNames(m, {"RightFoot", "Right Foot"})
-
-    if lu then pts.lshoulder = lu.Position end
-    if ll then pts.lelbow = ll.Position end
-    if lh then pts.lhand = lh.Position end
-    if ru then pts.rshoulder = ru.Position end
-    if rl then pts.relbow = rl.Position end
-    if rh then pts.rhand = rh.Position end
-
-    if lul then pts.lhip = lul.Position end
-    if lll then pts.lknee = lll.Position end
-    if lf then pts.lfoot = lf.Position end
-    if rul then pts.rhip = rul.Position end
-    if rll then pts.rknee = rll.Position end
-    if rf then pts.rfoot = rf.Position end
-
-    if pts.Head and not pts.neck then pts.neck = pts.Head - Vector3.new(0, 0.5, 0) end
-    if not pts.Head and pts.neck then pts.Head = pts.neck + Vector3.new(0, 0.8, 0) end
-    if not pts.pelvis and pts.neck then pts.pelvis = pts.neck - Vector3.new(0, 2.0, 0) end
-
-    local okP, pivot = pcall(function() return m:GetPivot() end)
-    local right = okP and pivot.RightVector or Vector3.new(1, 0, 0)
-    if pts.neck and not pts.lshoulder then
-        pts.lshoulder = pts.neck - right * 0.85
-        pts.rshoulder = pts.neck + right * 0.85
-    end
-    if pts.pelvis and not pts.lhip then
-        pts.lhip = pts.pelvis - right * 0.48
-        pts.rhip = pts.pelvis + right * 0.48
-    end
-
-    return pts
+local function okPart(p)
+    if not p then return false end
+    if not p:IsA("BasePart") then return false end
+    if p.Transparency >= 0.95 then return false end
+    local s = p.Size
+    if s.X < 0.05 or s.Y < 0.05 or s.Z < 0.05 then return false end
+    return true
 end
 
-local function parseMotorBones(m)
-    local pts = {}
-    local motorMap = {
-        Neck = "neck", Head = "Head", UpperTorso = "neck", LowerTorso = "pelvis",
-        LeftShoulder = "lshoulder", LeftElbow = "lelbow", LeftWrist = "lhand",
-        RightShoulder = "rshoulder", RightElbow = "relbow", RightWrist = "rhand",
-        LeftHip = "lhip", LeftKnee = "lknee", LeftAnkle = "lfoot",
-        RightHip = "rhip", RightKnee = "rknee", RightAnkle = "rfoot",
-    }
-    for _, d in ipairs(m:GetDescendants()) do
-        if d:IsA("Motor6D") or d:IsA("Bone") then
-            local key = motorMap[d.Name]
-            if not key then
-                local ln = string.lower(d.Name)
-                if ln:find("head") then key = "Head"
-                elseif ln:find("neck") then key = "neck"
-                elseif ln:find("pelvis") or (ln:find("hip") and not ln:find("left") and not ln:find("right")) then key = "pelvis"
-                elseif ln:find("left") and ln:find("shoulder") then key = "lshoulder"
-                elseif ln:find("left") and (ln:find("elbow") or ln:find("lowerarm")) then key = "lelbow"
-                elseif ln:find("left") and (ln:find("hand") or ln:find("wrist")) then key = "lhand"
-                elseif ln:find("right") and ln:find("shoulder") then key = "rshoulder"
-                elseif ln:find("right") and (ln:find("elbow") or ln:find("lowerarm")) then key = "relbow"
-                elseif ln:find("right") and (ln:find("hand") or ln:find("wrist")) then key = "rhand"
-                elseif ln:find("left") and (ln:find("hip") or ln:find("upperleg")) then key = "lhip"
-                elseif ln:find("left") and (ln:find("knee") or ln:find("lowerleg")) then key = "lknee"
-                elseif ln:find("left") and (ln:find("foot") or ln:find("ankle")) then key = "lfoot"
-                elseif ln:find("right") and (ln:find("hip") or ln:find("upperleg")) then key = "rhip"
-                elseif ln:find("right") and (ln:find("knee") or ln:find("lowerleg")) then key = "rknee"
-                elseif ln:find("right") and (ln:find("foot") or ln:find("ankle")) then key = "rfoot"
-                end
-            end
-            if key then
-                local pos
-                if d:IsA("Motor6D") then
-                    local p1, p0 = d.Part1, d.Part0
-                    if p1 and p1:IsA("BasePart") then pos = p1.Position
-                    elseif p0 and p0:IsA("BasePart") then pos = p0.Position end
-                elseif d:IsA("Bone") then
-                    local ok, wp = pcall(function() return d.WorldPosition end)
-                    if ok and typeof(wp) == "Vector3" then pos = wp end
-                end
-                if pos then pts[key] = pos end
-            end
-        elseif d:IsA("Attachment") then
-            local ln = string.lower(d.Name)
-            local key
-            if ln:find("head") then key = "Head"
-            elseif ln:find("neck") then key = "neck"
-            elseif ln:find("hip") and not ln:find("left") and not ln:find("right") then key = "pelvis"
-            end
-            if key then
-                local ok, wp = pcall(function() return d.WorldPosition end)
-                if ok and typeof(wp) == "Vector3" then pts[key] = wp end
-            end
-        end
+local function inToolOrAcc(p, ch)
+    local n = p.Parent
+    while n and n ~= ch do
+        if n:IsA("Accessory") or n:IsA("Tool") then return true end
+        n = n.Parent
     end
-    return pts
+    return false
 end
 
-local function parseGeometryFallback(m)
-    local parts = {}
-    for _, c in ipairs(m:GetDescendants()) do
-        if c:IsA("BasePart") and not c:FindFirstAncestorOfClass("Accessory") then
-            table.insert(parts, c)
-        end
-    end
-    if #parts < 1 then return {} end
-    local okP, pivot = pcall(function() return m:GetPivot() end)
-    if not okP then
-        pivot = CFrame.new(parts[1].Position)
-    end
-    local inv = pivot:Inverse()
-    local items = {}
-    local total = Vector3.zero
+local HEAD_KW = {"head", "头"}
+
+local function pickHead(parts)
+    local fb, topY = nil, -math.huge
     for _, p in ipairs(parts) do
-        local lpPos = inv * p.Position
-        total = total + lpPos
-        table.insert(items, { part = p, localPos = lpPos, worldPos = p.Position })
-    end
-    local center = total / #items
-    table.sort(items, function(a, b) return a.localPos.Y > b.localPos.Y end)
-
-    local pts = {}
-    local top = items[1]
-    local bottom = items[#items]
-    pts.Head = top.worldPos
-    pts.pelvis = pivot:PointToWorldSpace(center)
-
-    local leftParts, rightParts = {}, {}
-    for _, it in ipairs(items) do
-        local rel = it.localPos - center
-        if rel.X < -0.15 then table.insert(leftParts, it)
-        elseif rel.X > 0.15 then table.insert(rightParts, it) end
-    end
-    table.sort(leftParts, function(a, b) return a.localPos.Y > b.localPos.Y end)
-    table.sort(rightParts, function(a, b) return a.localPos.Y > b.localPos.Y end)
-
-    local function splitUL(list)
-        local up, lo = {}, {}
-        for _, it in ipairs(list) do
-            if it.localPos.Y >= center.Y then table.insert(up, it)
-            else table.insert(lo, it) end
+        local ln = string.lower(p.Name)
+        for _, k in ipairs(HEAD_KW) do
+            if string.find(ln, k, 1, true) then return p end
         end
-        table.sort(up, function(a, b) return a.localPos.Y > b.localPos.Y end)
-        table.sort(lo, function(a, b) return a.localPos.Y > b.localPos.Y end)
-        return up, lo
+        local y = p.Position.Y + p.Size.Y * 0.5
+        if y > topY then fb, topY = p, y end
     end
-
-    local lu, ll = splitUL(leftParts)
-    local ru, rl = splitUL(rightParts)
-
-    pts.lshoulder = lu[1] and lu[1].worldPos or (pts.pelvis + Vector3.new(-0.8, 1.0, 0))
-    pts.lelbow = lu[2] and lu[2].worldPos or pts.lshoulder
-    pts.lhand = lu[#lu] and lu[#lu].worldPos or pts.lelbow
-    pts.rshoulder = ru[1] and ru[1].worldPos or (pts.pelvis + Vector3.new(0.8, 1.0, 0))
-    pts.relbow = ru[2] and ru[2].worldPos or pts.rshoulder
-    pts.rhand = ru[#ru] and ru[#ru].worldPos or pts.relbow
-
-    pts.lhip = ll[1] and ll[1].worldPos or (pts.pelvis + Vector3.new(-0.5, 0, 0))
-    pts.lknee = ll[2] and ll[2].worldPos or pts.lhip
-    pts.lfoot = ll[#ll] and ll[#ll].worldPos or bottom.worldPos
-    pts.rhip = rl[1] and rl[1].worldPos or (pts.pelvis + Vector3.new(0.5, 0, 0))
-    pts.rknee = rl[2] and rl[2].worldPos or pts.rhip
-    pts.rfoot = rl[#rl] and rl[#rl].worldPos or bottom.worldPos
-
-    pts.neck = pts.Head - Vector3.new(0, (pts.Head.Y - pts.pelvis.Y) * 0.25, 0)
-    return pts
+    return fb
 end
 
-local function mergePts(a, b)
-    for k, v in pairs(b) do
-        if a[k] == nil then a[k] = v end
-    end
-    return a
-end
-
-local function buildSkeletonForModel(m)
-    if not m then return {} end
-    local pts = parseStandard(m)
-    local mp = parseMotorBones(m)
-    mergePts(pts, mp)
-    local cnt = 0
-    for _ in pairs(pts) do cnt = cnt + 1 end
-    if cnt < 4 then
-        local gp = parseGeometryFallback(m)
-        mergePts(pts, gp)
-    end
-    -- 保底填充关键点
-    if not pts.Head and pts.neck then pts.Head = pts.neck + Vector3.new(0, 0.8, 0) end
-    if not pts.Head then
-        local parts = {}
-        for _, c in ipairs(m:GetChildren()) do
-            if c:IsA("BasePart") then table.insert(parts, c) end
-        end
-        if #parts > 0 then
-            table.sort(parts, function(a, b) return a.Position.Y > b.Position.Y end)
-            pts.Head = parts[1].Position
-            pts.pelvis = parts[#parts].Position
+local function pickRoot(parts)
+    local torso = nil
+    for _, p in ipairs(parts) do
+        local ln = string.lower(p.Name)
+        if string.find(ln, "humanoidroot", 1, true) or ln == "rootpart" then return p end
+        if not torso and (string.find(ln, "torso", 1, true)
+            or string.find(ln, "hips", 1, true)
+            or string.find(ln, "pelvis", 1, true)) then
+            torso = p
         end
     end
-    return pts
+    if torso then return torso end
+    local big, bv = parts[1], -1
+    for _, p in ipairs(parts) do
+        local s = p.Size
+        local v = s.X * s.Y * s.Z
+        if v > bv then big, bv = p, v end
+    end
+    return big
 end
 
-local skelCache = setmetatable({}, { __mode = "k" })
-local SKEL_TTL = 0.05
-
-local function getSkeletonPoints(ch)
-    if not ch then return {} end
-    local now = os.clock()
-    local rec = skelCache[ch]
-    if rec and now - rec.t < SKEL_TTL then return rec.v end
-    local v = buildSkeletonForModel(ch)
-    skelCache[ch] = { t = now, v = v }
-    return v
+-- 取部件离 pivot 最远的那一端的中心（贴到端面中心，线才不会歪）
+local function farEndLocal(part, worldPoint)
+    local lp3 = part.CFrame:PointToObjectSpace(worldPoint)
+    local h = part.Size * 0.5
+    local best, bd = nil, -1
+    for i = 1, 8 do
+        local c = CORNER[i]
+        local v = Vector3.new(c.X * h.X, c.Y * h.Y, c.Z * h.Z)
+        local d = (v - lp3).Magnitude
+        if d > bd then best, bd = v, d end
+    end
+    local d = best - lp3
+    local ax, ay, az = math.abs(d.X), math.abs(d.Y), math.abs(d.Z)
+    if ax >= ay and ax >= az then
+        return Vector3.new(best.X, lp3.Y, lp3.Z)
+    elseif ay >= az then
+        return Vector3.new(lp3.X, best.Y, lp3.Z)
+    else
+        return Vector3.new(lp3.X, lp3.Y, best.Z)
+    end
 end
 
-local function getTargetAimPos(ch)
-    if not ch then return nil end
-    local pts = getSkeletonPoints(ch)
-    if pts.Head then return pts.Head end
-    if pts.neck then return pts.neck + Vector3.new(0, 0.5, 0) end
-    local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if root and root:IsA("BasePart") then return root.Position + Vector3.new(0, 1.2, 0) end
-    return nil
-end
-
-local function getTargetAimPart(ch)
-    if not ch then return nil end
-    local h = getPartByNames(ch, {"Head", "head"})
-    if h then return h end
-    local best, bestY = nil, -math.huge
+local function collectParts(ch)
+    local parts, seen = {}, {}
+    local motors = {}
     for _, d in ipairs(ch:GetDescendants()) do
-        if d:IsA("BasePart") and not d:FindFirstAncestorOfClass("Accessory") then
-            if d.Position.Y > bestY then bestY = d.Position.Y; best = d end
-        end
-    end
-    if best then return best end
-    local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if root and root:IsA("BasePart") then return root end
-    return nil
-end
-
-local function getScreenBoundingBox(ch)
-    local pts = getSkeletonPoints(ch)
-    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
-    local any = false
-    for _, v in pairs(pts) do
-        if typeof(v) == "Vector3" then
-            local sp, on = cam:WorldToViewportPoint(v)
-            if on and sp.Z > 0 then
-                any = true
-                if sp.X < minX then minX = sp.X end
-                if sp.X > maxX then maxX = sp.X end
-                if sp.Y < minY then minY = sp.Y end
-                if sp.Y > maxY then maxY = sp.Y end
+        if d:IsA("Motor6D") then
+            local p0, p1 = d.Part0, d.Part1
+            if okPart(p0) and okPart(p1) and p0:IsDescendantOf(ch) and p1:IsDescendantOf(ch) then
+                motors[#motors + 1] = d
             end
         end
     end
-    if any and minX ~= math.huge then
-        return minX, minY, maxX, maxY
+    for _, m in ipairs(motors) do
+        local a, b = m.Part0, m.Part1
+        if not seen[a] then seen[a] = true; parts[#parts + 1] = a end
+        if not seen[b] then seen[b] = true; parts[#parts + 1] = b end
     end
-    -- 部件包围盒兜底
-    local pMinX, pMinY, pMaxX, pMaxY = math.huge, math.huge, -math.huge, -math.huge
-    local pAny = false
-    for _, d in ipairs(ch:GetDescendants()) do
-        if d:IsA("BasePart") then
-            local sp, on = cam:WorldToViewportPoint(d.Position)
-            if on and sp.Z > 0 then
-                pAny = true
-                if sp.X < pMinX then pMinX = sp.X end
-                if sp.X > pMaxX then pMaxX = sp.X end
-                if sp.Y < pMinY then pMinY = sp.Y end
-                if sp.Y > pMaxY then pMaxY = sp.Y end
+    if #parts == 0 then
+        -- 没有 Motor6D（纯焊接/蒙皮）时退回整机部件枚举
+        for _, d in ipairs(ch:GetDescendants()) do
+            if d:IsA("BasePart") and okPart(d) and not inToolOrAcc(d, ch) then
+                if not seen[d] then seen[d] = true; parts[#parts + 1] = d end
             end
         end
     end
-    if pAny and pMinX ~= math.huge then
-        return pMinX, pMinY, pMaxX, pMaxY
-    end
-    return nil
+    return parts, motors
 end
 
--- ==================== 玩家/真人/NPC 分类 ====================
-local RealModels = {}
-local NPCs = {}
-local npcLabel = setmetatable({}, { __mode = "k" })
-local npcBoss  = setmetatable({}, { __mode = "k" })
+local function buildRig(ch)
+    local parts, motors = collectParts(ch)
+    if #parts == 0 then return nil end
+    local head = pickHead(parts)
+    local root = pickRoot(parts)
+    local bones = {}
 
-local function isRealPlayerModel(m)
-    if not m then return false end
-    if m == lp.Character then return false end
-    if P:GetPlayerFromCharacter(m) then return true end
-    local mName = string.lower(m.Name)
-    for _, pl in ipairs(P:GetPlayers()) do
-        if pl ~= lp then
-            local pn = string.lower(pl.Name)
-            local dn = string.lower(pl.DisplayName)
-            if mName == pn or mName == dn or (pn ~= "" and mName:find(pn, 1, true)) or (dn ~= "" and mName:find(dn, 1, true)) then
-                return true
+    local function push(a, al, b, bl)
+        if not a or not b then return end
+        local wa = a.CFrame:PointToWorldSpace(al)
+        local wb = b.CFrame:PointToWorldSpace(bl)
+        if (wb - wa).Magnitude > 0.12 then
+            bones[#bones + 1] = { a = a, al = al, b = b, bl = bl }
+        end
+    end
+
+    for _, m in ipairs(motors) do
+        local p0, p1 = m.Part0, m.Part1
+        local worldPivot = (p0.CFrame * (m.C0 or CFrame.new())).Position
+        local l0 = p0.CFrame:PointToObjectSpace(worldPivot)
+        if p1 == head then
+            push(p0, l0, head, Vector3.new(0, 0, 0))
+        else
+            push(p0, l0, p1, farEndLocal(p1, worldPivot))
+        end
+    end
+
+    -- 完全取不到关节时：从躯干中心向其它部件连线，至少不空
+    if #bones == 0 and root and #parts > 1 then
+        for _, p in ipairs(parts) do
+            if p ~= root then
+                push(root, Vector3.new(0, 0, 0), p, farEndLocal(p, root.Position))
             end
         end
     end
-    local attrOk, attrVal = pcall(function()
-        return m:GetAttribute("UserId") or m:GetAttribute("Player") or m:GetAttribute("IsPlayer")
-    end)
-    if attrOk and attrVal ~= nil and attrVal ~= false then
-        return true
-    end
-    for _, kw in ipairs(NPC_KEYWORDS) do
-        if mName:find(kw, 1, true) then return false end
-    end
-    if m:FindFirstChildOfClass("Humanoid") then
-        return true
-    end
-    return false
+
+    return { t = os.clock(), parts = parts, bones = bones, head = head, root = root }
 end
 
-local MODEL_REFRESH = 0.5
-local MODEL_LIMIT = 150
-local lastModelScan = -1
-
-local function modelValid(m)
-    if m == lp.Character then return false end
-    local hum = m:FindFirstChildOfClass("Humanoid")
-    if hum then
-        if hum.Health <= 0 then return false end
-        return true
-    end
-    local cnt = 0
-    for _, c in ipairs(m:GetDescendants()) do
-        if c:IsA("BasePart") then
-            cnt = cnt + 1
-            if cnt >= 2 then return true end
-        elseif c:IsA("Motor6D") or c:IsA("Bone") then
-            return true
-        end
-    end
-    return false
-end
-
-local function refreshModels()
+local function getRig(ch)
     local now = os.clock()
-    if now - lastModelScan < MODEL_REFRESH then return end
-    lastModelScan = now
-    local realTmp, npcTmp = {}, {}
-    local rn, nn = 0, 0
-    for _, desc in ipairs(workspace:GetDescendants()) do
-        if desc:IsA("Model") then
-            if modelValid(desc) then
-                local isPlayer = P:GetPlayerFromCharacter(desc) ~= nil
-                if isPlayer or isRealPlayerModel(desc) then
-                    if rn < MODEL_LIMIT then
-                        rn = rn + 1
-                        realTmp[rn] = desc
-                    end
-                else
-                    if nn < MODEL_LIMIT then
-                        nn = nn + 1
-                        npcTmp[nn] = desc
-                        npcLabel[desc] = tr(desc.Name)
-                        npcBoss[desc] = isBossName(desc.Name)
-                    end
-                end
-            end
-        end
+    local r = RIG[ch]
+    if r and (now - r.t) < RIG_TTL and r.head and r.head.Parent == ch then return r end
+    local ok, nr = pcall(buildRig, ch)
+    if ok and nr and #nr.parts > 0 then
+        RIG[ch] = nr
+        return nr
     end
-    RealModels = realTmp
-    NPCs = npcTmp
+    return r
 end
 
--- ==================== cm29v 体型绘制 ====================
-local TurnDirFrame, TurnHud
-
-local function updateTurnIndicator()
-    if not TurnDirFrame then return end
-    if not CFG.turnedShow or not TURN_INFO.valid then
-        if TurnDirFrame.Visible then TurnDirFrame.Visible = false end
-        return
-    end
-    local myChar = lp.Character
-    if not myChar then TurnDirFrame.Visible = false return end
-    local root = getTargetAimPart(myChar)
-    if not root then TurnDirFrame.Visible = false return end
-
-    local yaw   = math.rad(TURN_INFO.yaw)
-    local pitch = math.rad(TURN_INFO.pitch)
-    local dir = Vector3.new(
-        -math.sin(yaw) * math.cos(pitch),
-         math.sin(pitch),
-        -math.cos(yaw) * math.cos(pitch)
-    )
-    local origin = root.Position
-    local endPos = origin + dir * 8
-
-    local sp1, on1 = cam:WorldToViewportPoint(origin)
-    local sp2, on2 = cam:WorldToViewportPoint(endPos)
-    if not (on1 and on2 and sp1.Z > 0 and sp2.Z > 0) then
-        TurnDirFrame.Visible = false; return
-    end
-
-    local dx, dy = sp2.X - sp1.X, sp2.Y - sp1.Y
-    local len = math.sqrt(dx * dx + dy * dy)
-    if len < 1 then TurnDirFrame.Visible = false return end
-
-    TurnDirFrame.Visible  = true
-    TurnDirFrame.Position = UDim2.fromOffset(sp1.X, sp1.Y)
-    TurnDirFrame.Size     = UDim2.fromOffset(len, 2)
-    TurnDirFrame.Rotation = math.deg(math.atan2(dy, dx))
-end
-
-local function updateTurnHud()
-    if not TurnHud then return end
-    if not CFG.turnedHUD then
-        if TurnHud.Visible then TurnHud.Visible = false end
-        return
-    end
-    if not TURN_INFO.valid then
-        if TurnHud.Text ~= "cm29v: 未捕获" then TurnHud.Text = "cm29v: 未捕获" end
-        TurnHud.Visible = true; return
-    end
-    local st = TURN_INFO.state
-    local txt = string.format(
-        "体型: P=%.1f  Y=%.1f  R=%.1f\n状态: 蹲=%s 飞=%s 冲=%s 瞄=%s 地=%s\n蹲值=%.2f 水=%d 梯=%s",
-        TURN_INFO.pitch, TURN_INFO.yaw, TURN_INFO.roll,
-        tostring(st.ducked), tostring(st.flying), tostring(st.sprinting),
-        tostring(st.aiming), tostring(st.onground),
-        st.ducking, st.waterLevel, tostring(st.onLadder)
-    )
-    if TurnHud.Text ~= txt then TurnHud.Text = txt end
-    TurnHud.Visible = true
-end
--- ====================================================
+--==================================================================
 
 local rayCache = setmetatable({}, { __mode = "k" })
-
 local function rayParamsFor(ch)
     local owner = lp.Character
     local rec = rayCache[ch]
@@ -923,19 +298,20 @@ local visCache = setmetatable({}, { __mode = "k" })
 local VIS_TTL = 0.18
 
 local function computeVisible(ch)
-    local headPos = getTargetAimPos(ch)
-    if not headPos then return false end
-    local midPart = getTargetAimPart(ch)
-    local midPos = midPart and midPart.Position or headPos
+    local rig = getRig(ch)
+    local head = (rig and rig.head) or ch:FindFirstChild("Head")
+    if not head then return false end
+    local r = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
+    local midPos = r and r.Position or head.Position
     local ignore = {}
     if lp.Character then ignore[#ignore + 1] = lp.Character end
     ignore[#ignore + 1] = ch
-    local okG, list = pcall(function() return cam:GetPartsObscuringTarget({ headPos, midPos }, ignore) end)
+    local okG, list = pcall(function() return cam:GetPartsObscuringTarget({ head.Position, midPos }, ignore) end)
     if okG and list then
         for _, part in ipairs(list) do
-            if part and part.Parent then
-                local trp = part.Transparency or 0
-                if part.CanCollide ~= false and trp <= 0.7 then return false end
+            if part and part.Parent and part ~= head then
+                local t = part.Transparency or 0
+                if part.CanCollide ~= false and t <= 0.7 then return false end
             end
         end
         return true
@@ -960,13 +336,12 @@ local function computeVisible(ch)
         end
         return false
     end
-    if blocked(headPos) then return false end
-    if blocked(midPos) then return false end
+    if blocked(head.Position) then return false end
+    if r and blocked(midPos) then return false end
     return true
 end
 
 local function isVisible(ch)
-    if not CFG["aim".."Visible"] then return true end
     local now = os.clock()
     local rec = visCache[ch]
     if rec then
@@ -980,261 +355,8 @@ local function isVisible(ch)
     return v
 end
 
-local wepCache = setmetatable({}, { __mode = "k" })
-
-local function getWeaponNameCached(ch)
-    local now = os.clock()
-    local rec = wepCache[ch]
-    if rec and now - rec.t < 0.35 then return rec.v end
-    local v = getWeaponName(ch)
-    if rec then
-        rec.t, rec.v = now, v
-        return v
-    end
-    wepCache[ch] = { t = now, v = v }
-    return v
-end
-
-local wcnCache = {}
-local function translateWeaponCached(name)
-    local c = wcnCache[name]
-    if c == nil then
-        c = translateWeapon(name)
-        wcnCache[name] = c
-    end
-    return c
-end
-
-local velCache = setmetatable({}, {__mode = "k"})
-local function getVel(ch, pos)
-    local now = os.clock()
-    local rec = velCache[ch]
-    if rec then
-        local dt = now - rec.t
-        if dt > 0.002 and dt < 0.5 then
-            local v = (pos - rec.p) / dt
-            local nv = rec.v:Lerp(v, 0.5)
-            velCache[ch] = { p = pos, t = now, v = nv }
-            return nv
-        end
-    end
-    velCache[ch] = { p = pos, t = now, v = Vector3.zero }
-    return Vector3.zero
-end
-
-local bowSound = new("Sound", { SoundId = "rbxassetid://5446322001", Volume = 1, Parent = SoundService })
-
-local isAiming = false
-local scopeActive = false
-local baseFOV = (cam and cam.FieldOfView) or 70
-local balls, sliders = {}, {}
-local activeSlider, activeSliderTouch = nil, nil
-local isMin = false
-
-local SnowLayer = nil
-local SnowFlakes = {}
-local SnowAccum = 0
-
-local function updateSnow(dt)
-    if not SnowLayer or isMin then return end
-    SnowAccum = SnowAccum + dt
-    if SnowAccum > 0.1 and #SnowFlakes < 60 then
-        SnowAccum = 0
-        local size = math.random(10, 24)
-        local flake = new("TextLabel", {
-            Size = UDim2.fromOffset(size, size),
-            BackgroundTransparency = 1,
-            Text = "❄",
-            TextColor3 = Color3.fromRGB(200, 220, 255),
-            TextTransparency = math.random(30, 70) / 100,
-            Font = Enum.Font.GothamBold,
-            TextScaled = true,
-            Position = UDim2.new(math.random(), 0, -0.1, 0),
-            ZIndex = 1,
-            Active = false,
-            Selectable = false
-        }, SnowLayer)
-        table.insert(SnowFlakes, {
-            obj = flake,
-            speedX = math.random(-8, 8) / 1000,
-            speedY = math.random(15, 45) / 1000,
-            rotSpeed = math.random(-60, 60),
-            rotation = math.random(0, 360)
-        })
-    end
-
-    for i = #SnowFlakes, 1, -1 do
-        local f = SnowFlakes[i]
-        if not f.obj or not f.obj.Parent then
-            table.remove(SnowFlakes, i)
-        else
-            local p = f.obj.Position
-            local newX = p.X.Scale + f.speedX * dt * 10
-            local newY = p.Y.Scale + f.speedY * dt * 10
-            f.rotation = f.rotation + f.rotSpeed * dt
-
-            if newY > 1.1 then
-                f.obj:Destroy()
-                table.remove(SnowFlakes, i)
-            else
-                f.obj.Position = UDim2.new(newX, 0, newY, 0)
-                f.obj.Rotation = f.rotation
-            end
-        end
-    end
-end
-
-local function setScope(on)
-    on = not not on
-    if scopeActive == on then return end
-    scopeActive = on
-    if cam then
-        if on then cam.FieldOfView = CFG["scope".."Fov"] else cam.FieldOfView = baseFOV end
-    end
-    pcall(function() bowSound:Play() end)
-end
-
-local function makeBall(caption, col, xs, ys, order)
-    local g = new("ScreenGui", { Name = randBallPrefix.."_"..caption, ResetOnSpawn = false, DisplayOrder = order, IgnoreGuiInset = true }, guiParent())
-    local btn = new("TextButton", {
-        Size = UDim2.fromOffset(CFG.ballSize, CFG.ballSize), Position = UDim2.new(xs, 0, ys, 0),
-        BackgroundColor3 = Color3.fromRGB(28, 34, 48), BackgroundTransparency = 0.15,
-        Text = caption, TextColor3 = Color3.new(1,1,1),
-        Font = Enum.Font.GothamBold, TextSize = 11, Active = true, Selectable = false,
-    }, g)
-    corner(btn, CFG.ballSize / 2)
-    local st = stroke(btn, col, 2)
-    st.Transparency = 0.1
-
-    local grad = new("UIGradient", {
-        Color = ColorSequence.new(Color3.fromRGB(80, 90, 120), Color3.fromRGB(25, 30, 42)),
-        Rotation = 45
-    }, btn)
-
-    local hl = new("Frame", {Size=UDim2.new(1,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), BackgroundTransparency=0.85, ZIndex=2}, btn)
-    corner(hl, 20)
-
-    local rec = { btn = btn, gui = g, caption = caption, pressed = false, touch = nil,
-                dragStart = nil, btnStart = nil, moved = false, pressTime = 0, stroke = st }
-    table.insert(balls, rec)
-    return rec
-end
-
-local aimBall   = makeBall("自瞄", ACCENT, 0.85, 0.60, 9999)
-local scopeBall = makeBall("开镜", SCOPE_COLOR, 0.85, 0.52, 9998)
-
-local function applyBallSize()
-    local bsz = CFG.ballSize
-    for i = 1, #balls do
-        local b = balls[i]
-        b.btn.Size = UDim2.fromOffset(bsz, bsz)
-        local c = b.btn:FindFirstChildOfClass("UICorner")
-        if c then c.CornerRadius = UDim.new(0, bsz / 2) end
-    end
-end
-
-local function ballRect(b)
-    local ap = b.btn.AbsolutePosition
-    local as = b.btn.AbsoluteSize
-    if as.X > 0 and as.Y > 0 then return ap.X, ap.Y, as.X, as.Y end
-    local vs = cam.ViewportSize
-    local x = b.btn.Position.X.Scale * vs.X + b.btn.Position.X.Offset
-    local y = b.btn.Position.Y.Scale * vs.Y + b.btn.Position.Y.Offset
-    local w = b.btn.Size.X.Scale * vs.X + b.btn.Size.X.Offset
-    local h = b.btn.Size.Y.Scale * vs.Y + b.btn.Size.Y.Offset
-    return x, y, w, h
-end
-
-local function inRect(rx, ry, rw, rh, pos)
-    return pos.X >= rx and pos.X <= rx + rw and pos.Y >= ry and pos.Y <= ry + rh
-end
-
-local function ballAt(pos)
-    if not CFG["show".."Ball"] then return nil end
-    for _, b in ipairs(balls) do
-        local x, y, w, h = ballRect(b)
-        if inRect(x, y, w, h, pos) then return b end
-    end
-end
-
-local function sliderAt(pos)
-    if isMin then return nil end
-    for _, s in ipairs(sliders) do
-        if s.page.Visible and s.track.Visible then
-            local p, sz = s.track.AbsolutePosition, s.track.AbsoluteSize
-            if pos.X >= p.X - 10 and pos.X <= p.X + sz.X + 10 and pos.Y >= p.Y - 14 and pos.Y <= p.Y + sz.Y + 14 then
-                return s
-            end
-        end
-    end
-end
-
-local FovCircle, TracerLine, SAFovCircle, SATracer
-local currentSAPart = nil
-local currentSAPos = nil
-local saUnhook, SA_READY, SA_HOOK_CAPABLE = nil, false, false
-local installSAHooks
-
-local function uninstallSAHooks()
-    if saUnhook then
-        local f = saUnhook
-        saUnhook = nil
-        pcall(f)
-    end
-end
-
-local tabCol, contentBox
-
-local function applySAFov()
-    if not SAFovCircle then return end
-    SAFovCircle.Size = UDim2.fromOffset(CFG["saFov"]*2, CFG["saFov"]*2)
-    local c = SAFovCircle:FindFirstChildOfClass("UICorner")
-    if c then c.CornerRadius = UDim.new(0, CFG["saFov"]) end
-end
-
-local function applyFov()
-    if not FovCircle then return end
-    FovCircle.Size = UDim2.fromOffset(CFG.fov*2, CFG.fov*2)
-    local c = FovCircle:FindFirstChildOfClass("UICorner")
-    if c then c.CornerRadius = UDim.new(0, CFG.fov) end
-end
-
-local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
-    local row = new("Frame", { Size = UDim2.new(1,0,0,36), Position = UDim2.fromOffset(0,y),
-        BackgroundColor3 = ELEM_BG, ZIndex = 11 }, page)
-    corner(row,6)
-    new("TextLabel", { Size = UDim2.new(1,-50,0,14), Position = UDim2.fromOffset(8,4), BackgroundTransparency=1,
-        Text=label, Font=Enum.Font.Gotham, TextSize=11, TextXAlignment=Enum.TextXAlignment.Left,
-        TextColor3=TEXT_COLOR, ZIndex = 12 }, row)
-    local valLbl = new("TextLabel", { Size=UDim2.fromOffset(44,14), Position=UDim2.new(1,-46,0,4), BackgroundTransparency=1,
-        Text=tostring(initV), Font=Enum.Font.GothamBold, TextSize=11,
-        TextXAlignment=Enum.TextXAlignment.Right, TextColor3=col, ZIndex = 12 }, row)
-    local track = new("Frame", { Size=UDim2.new(1,-16,0,4), Position=UDim2.fromOffset(8,24),
-        BackgroundColor3=Color3.fromRGB(30, 35, 45), ZIndex = 12 }, row)
-    corner(track,2)
-    local a0 = (initV-minV)/(maxV-minV)
-    local fill = new("Frame", { Size=UDim2.new(a0,0,1,0), BackgroundColor3=col, ZIndex = 12 }, track)
-    corner(fill,2)
-    local fillGrad = new("UIGradient", {Color = ColorSequence.new(col, Color3.fromRGB(150, 200, 255)), Rotation = 0}, fill)
-    local knob = new("Frame", { Size=UDim2.fromOffset(10,10), AnchorPoint=Vector2.new(0.5,0.5),
-        Position=UDim2.new(a0,0,0.5,0), BackgroundColor3=Color3.new(1,1,1), ZIndex=13 }, track)
-    corner(knob,5)
-    stroke(knob,Color3.fromRGB(20,22,30),1)
-    local rec = { track=track, page=page }
-    function rec.setFromX(x)
-        if isMin then return end
-        local p,w = track.AbsolutePosition, track.AbsoluteSize.X
-        if w<=0 then return end
-        local a = math.clamp((x-p.X)/w,0,1)
-        local v = math.floor(minV + (maxV-minV)*a +0.5)
-        fill.Size = UDim2.new(a,0,1,0)
-        knob.Position = UDim2.new(a,0,0.5,0)
-        valLbl.Text = tostring(v)
-        if onChange then onChange(v) end
-    end
-    table.insert(sliders, rec)
-    return rec
-end
+local BONE_LIST = {}
+local destroySkeleton
 
 local function makeSwitch(page, y, label, key)
     local row = new("Frame", { Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0,y),
@@ -1251,44 +373,11 @@ local function makeSwitch(page, y, label, key)
     corner(dot,6)
     local btn = new("TextButton", { Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", ZIndex = 13 }, row)
     local function toggleSwitch()
-        if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-14,0.5,-6) or UDim2.new(0,2,0.5,-6)})
     end
     btn.Activated:Connect(toggleSwitch)
-end
-
-local ITEM_CATS = {
-    { key = "item".."Mil",    label = "军事物资箱", color = Color3.fromRGB(255, 80, 80),
-    words = {"military", "mil_", "milcrate", "army", "军"} },
-    { key = "item".."Bin",    label = "垃圾桶",     color = Color3.fromRGB(120, 180, 130),
-    words = {"garbage can", "trash can", "trashcan", "dumpster", "bin", "垃圾桶", "垃圾箱"} },
-    { key = "item".."Trash",  label = "垃圾堆",     color = Color3.fromRGB(150, 150, 150),
-    words = {"trash", "garbage", "junk", "rubbish", "debris", "垃圾", "杂物堆"} },
-    { key = "item".."Barrel", label = "油桶",       color = Color3.fromRGB(255, 150, 60),
-    words = {"barrel", "oil drum", "fuel tank", "canister", "drum", "油桶", "汽油桶"} },
-    { key = "item".."Crate",  label = "物资箱",     color = Color3.fromRGB(255, 210, 80),
-    words = {"crate", "loot", "chest", "storage", "supply", "box", "物资", "木箱", "箱子"} },
-    { key = "item".."Metal",  label = "金属矿",     color = Color3.fromRGB(120, 200, 255),
-    words = {"metal", "iron", "ore", "steel", "copper", "金属矿", "铁矿", "矿石"} },
-    { key = "item".."Sulfur", label = "硫酸盐",     color = Color3.fromRGB(230, 120, 255),
-    words = {"sulfur", "sulphur", "硫酸", "硫磺"} },
-    { key = "item".."Wood",   label = "树",         color = Color3.fromRGB(90, 220, 120),
-    words = {"tree", "pine", "oak", "birch", "deadwood", "log", "树", "树木"} },
-    { key = "item".."Stone",  label = "石头",       color = Color3.fromRGB(180, 180, 180),
-    words = {"stone", "rock", "boulder", "石"} },
-    { key = "item".."Food",   label = "食物",       color = Color3.fromRGB(255, 170, 200),
-    words = {"food", "apple", "berry", "meat", "water", "can", "食物", "苹果", "浆果"} },
-}
-
-local itemLabels = {}
-
-local function destroyItemLabel(lab)
-    if not lab then return end
-    pcall(function()
-        if lab.kind == "drawing" then lab.obj:Remove() else lab.obj:Destroy() end
-    end)
 end
 
 local function makeSwitchSmall(page, y, label, key)
@@ -1307,7 +396,6 @@ local function makeSwitchSmall(page, y, label, key)
     corner(dot, 5)
     local btn = new("TextButton", { Size = UDim2.new(1,0,1,0), BackgroundTransparency = 1, Text = "", ZIndex = 13 }, row)
     local function toggleSwitch()
-        if isMin then return end
         CFG[key] = not CFG[key]
         tw(toggle, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = CFG[key] and ACCENT or Color3.fromRGB(70, 75, 95)})
         tw(dot, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {Position = CFG[key] and UDim2.new(1,-12,0.5,-5) or UDim2.new(0,2,0.5,-5)})
@@ -1316,43 +404,9 @@ local function makeSwitchSmall(page, y, label, key)
     return row
 end
 
-local BONE_LIST = {}
-local destroySkeleton
-
+local tabCol, contentBox
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
-
-    SnowLayer = new("Frame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Active = false, ZIndex = 1}, GUI)
-
-    local watermark = new("TextLabel",{
-        Size = UDim2.new(0,200,0,18),
-        Position = UDim2.new(0,10,1,-24),
-        BackgroundTransparency = 1,
-        Text = "QQ交流群：516573154",
-        Font = Enum.Font.GothamBold,
-        TextSize = 11,
-        TextColor3 = ACCENT,
-        TextStrokeTransparency = 0.5,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 2
-    },GUI)
-    local wmGlow = new("UIStroke", {Color = ACCENT, Thickness = 1, Transparency = 0.5}, watermark)
-
-    FovCircle = new("Frame", {Size=UDim2.fromOffset(CFG.fov*2,CFG.fov*2),
-        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,BackgroundColor3=Color3.new(0,0,0), ZIndex=1, Active=false, Selectable=false},GUI)
-    corner(FovCircle,CFG.fov)
-    stroke(FovCircle,Color3.fromRGB(255,255,255),1.5)
-
-    SAFovCircle = new("Frame", {Size=UDim2.fromOffset(CFG["saFov"]*2,CFG["saFov"]*2),
-        Position=UDim2.new(0.5,0,0.5,0),AnchorPoint=Vector2.new(0.5,0.5),BackgroundTransparency=1,
-        BackgroundColor3=Color3.new(0,0,0),Visible=false, ZIndex=1, Active=false, Selectable=false},GUI)
-    corner(SAFovCircle,CFG["saFov"])
-    stroke(SAFovCircle,Color3.fromRGB(190,120,255),1.5)
-
-    SATracer = new("Frame", {BackgroundColor3=Color3.fromRGB(190,120,255),
-        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=1, Active=false, Selectable=false},GUI)
-    TracerLine = new("Frame", {BackgroundColor3=ACCENT,
-        BorderSizePixel=0,Visible=false,AnchorPoint=Vector2.new(0.5,0.5), ZIndex=1, Active=false, Selectable=false},GUI)
 
     local panel = new("Frame", {Size=UDim2.fromOffset(320,280),Position=UDim2.new(0.5,-160,0.5,-140),
         BackgroundColor3=PANEL_BG,BackgroundTransparency=0.45,Active=false,Draggable=false, ZIndex=10},GUI)
@@ -1366,12 +420,9 @@ local function buildUI()
         Color = ColorSequence.new(Color3.fromRGB(45, 52, 70), Color3.fromRGB(25, 30, 42)),
         Rotation = 90
     }, topBar)
-
     local topCover = new("Frame", {Size=UDim2.new(1,0,0.5,0),Position=UDim2.new(0,0,0.5,0),BackgroundColor3=Color3.fromRGB(35, 42, 56),BackgroundTransparency=0.4,BorderSizePixel=0, ZIndex=10},topBar)
-
     local titleLab = new("TextLabel", {Size=UDim2.new(1,-60,1,0),Position=UDim2.fromOffset(10,0),BackgroundTransparency=1,
         Text="堕落生存",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=TEXT_COLOR,TextXAlignment=Enum.TextXAlignment.Left, ZIndex=12},topBar)
-
     local minBtn = new("TextButton", {Size=UDim2.fromOffset(18,18),Position=UDim2.new(1,-46,0.5,-9),
         BackgroundColor3=ELEM_BG,Text="—",Font=Enum.Font.GothamBold,TextSize=12,TextColor3=SUB_TEXT_COLOR, ZIndex=12},topBar)
     corner(minBtn,6)
@@ -1379,7 +430,6 @@ local function buildUI()
         BackgroundColor3=Color3.fromRGB(255,80,80),Text="×",TextSize=14,
         TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold, ZIndex=12},topBar)
     corner(closeBtn,6)
-
     local miniBtn = new("TextButton", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Visible=false,
         Text="绘制 0", Font=Enum.Font.GothamBold, TextSize=11,
         TextColor3=Color3.new(1,1,1), ZIndex=12}, panel)
@@ -1415,7 +465,7 @@ local function buildUI()
     contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=10},panel)
 
     local pages = {}
-    local order = {"draw", "aim", "item", "sa", "other"}
+    local order = {"draw", "track"}
     for _,k in ipairs(order) do
         pages[k] = new("ScrollingFrame", {
             Size=UDim2.new(1,0,1,0),
@@ -1439,64 +489,33 @@ local function buildUI()
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
 
-    makeSwitch(pages.draw, dy, "体型HUD", "turnedHUD"); dy = dy+28
+    local ty = 0
+    for _, pair in ipairs({
+        {"子弹追踪", "bullet".."Master"},
+        {"弹道线", "bullet".."Tracer"},
+        {"预测落点", "bullet".."Hit"},
+        {"FOX 圈", "fox".."Master"},
+        {"锁定线", "fox".."Line"},
+        {"命中锁定", "aim".."Master"},
+    }) do
+        makeSwitch(pages.track, ty, pair[1], pair[2]); ty = ty + 28
+    end
 
-    makeSlider(pages.aim,0,"自瞄圈半径",FOV_MIN,FOV_MAX,CFG.fov,ACCENT,function(v) CFG.fov=v; applyFov() end)
-    makeSwitch(pages.aim,36,"自瞄圈显示","show".."Fov")
-    makeSwitch(pages.aim,68,"按住自瞄","aim".."Assist")
-    makeSwitch(pages.aim,100,"视线判定","aim".."Visible")
-    makeSwitch(pages.aim,132,"显示悬浮球","show".."Ball")
-    makeSwitch(pages.aim,164,"隐形悬浮球","hide".."BallUI")
-    makeSwitch(pages.aim,196,"开镜按住","scope".."Hold")
-    makeSwitch(pages.aim,228,"开镜自动自瞄","scope".."AutoAim")
-    makeSwitch(pages.aim,260,"体型朝向绘制","turnedShow")
-    makeSwitch(pages.aim,292,"体型修正自瞄","turnedAim")
+    BT_DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,ty + 4),
+        BackgroundTransparency=1,Text="追踪 0",
+        Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
+        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, pages.track)
 
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,200),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11},pages.draw)
 
-    local SA_C = Color3.fromRGB(190, 120, 255)
-    makeSwitch(pages.sa, 0,   "静默自瞄",   "saOn")
-    makeSwitch(pages.sa, 32,  "瞄准头部",   "saHead")
-    makeSwitch(pages.sa, 64,  "队伍检测",   "saTeam")
-    makeSwitch(pages.sa, 96,  "视线检测",   "saWall")
-    makeSwitch(pages.sa, 128, "显示静默圈", "saShowFov")
-    makeSwitch(pages.sa, 160, "射线显示",   "saTracer")
-    makeSwitch(pages.sa, 192, "打NPC/真人", "saNPC")
-    makeSlider(pages.sa, 224, "静默圈半径", 30, 300, CFG["saFov"], SA_C,
-        function(v) CFG["saFov"] = v; applySAFov() end)
-    makeSlider(pages.sa, 270, "命中率%", 0, 100, CFG["saChance"], SA_C,
-        function(v) CFG["saChance"] = v end)
-    makeSwitch(pages.sa, 316, "体型修正", "turnedSA")
-
-    makeSwitchSmall(pages.item, 0, "物资总开关", "item".."ESP")
-    local iy = 26
-    for _, cat in ipairs(ITEM_CATS) do
-        makeSwitchSmall(pages.item, iy, cat.label, cat.key)
-        iy = iy + 26
-    end
-
-    local feelBox = new("Frame", {Size=UDim2.new(0, 110, 1, -40), Position=UDim2.fromOffset(202, 34), BackgroundTransparency=1, ZIndex=10}, panel)
-    new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
-        BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, feelBox)
-    new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="手感",
-        Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, feelBox)
-    new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
-        Text="随时可调 · 实时生效", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, feelBox)
-
-    makeSlider(feelBox, 28,  "平滑度",   1, 100, CFG.smooth, ACCENT, function(v) CFG.smooth = v end)
-    makeSlider(feelBox, 70,  "预判ms",   0, 300, CFG.pred, ACCENT, function(v) CFG.pred = v end)
-    makeSlider(feelBox, 112, "压枪强度", 0, 100, CFG.recoil, ACCENT, function(v) CFG.recoil = v end)
-    makeSlider(feelBox, 154, "开镜视野", 20, 90, CFG["scope".."Fov"], SCOPE_COLOR, function(v) CFG["scope".."Fov"] = v end)
-
     local npcBox = new("ScrollingFrame", {
         Size = UDim2.new(0, 110, 1, -40),
         Position = UDim2.fromOffset(202, 34),
         BackgroundTransparency = 1,
-        ZIndex = 10, Visible = false,
+        ZIndex = 10, Visible = true,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
         ScrollBarImageColor3 = ACCENT,
@@ -1506,18 +525,18 @@ local function buildUI()
 
     new("Frame", {Size=UDim2.new(0, 1, 1, -6), Position=UDim2.fromOffset(-6, 3), ZIndex=11,
         BackgroundColor3=Color3.fromRGB(60, 70, 95), BackgroundTransparency=0.6, BorderSizePixel=0}, npcBox)
-    new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="真人模型绘制",
+    new("TextLabel", {Size=UDim2.new(1, 0, 0, 14), BackgroundTransparency=1, Text="人机绘制",
         Font=Enum.Font.GothamBold, TextSize=11, TextColor3=ACCENT, TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, npcBox)
     new("TextLabel", {Size=UDim2.new(1, 0, 0, 10), Position=UDim2.fromOffset(0, 14), BackgroundTransparency=1,
-        Text="真人 方框 · 骨骼 · 距离", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
+        Text="NPC 方框 · 骨骼 · 距离", Font=Enum.Font.Gotham, TextSize=8, TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, npcBox)
 
     local NY = 26
     for _, pr in ipairs({
-        {"真人总开关", "npc".."Master"}, {"真人绘制", "npc".."ESP"}, {"真人方框", "npc".."Box"},
-        {"真人骨骼", "npc".."Skeleton"}, {"名称+距离", "npc".."Name"}, {"血量", "npc".."Health"},
-        {"真人武器", "npc".."Weapon"}, {"真人自瞄", "npc".."Aim"}, {"Boss绘制", "npc".."Boss"},
-        {"只显示Boss", "npc".."BossOnly"}, {"Boss优先自瞄", "npc".."BossAim"}
+        {"NPC总开关", "npc".."Master"}, {"NPC绘制", "npc".."ESP"}, {"NPC方框", "npc".."Box"},
+        {"NPC骨骼", "npc".."Skeleton"}, {"名称+距离", "npc".."Name"}, {"血量", "npc".."Health"},
+        {"NPC武器", "npc".."Weapon"}, {"Boss绘制", "npc".."Boss"},
+        {"只显示Boss", "npc".."BossOnly"}
     }) do
         makeSwitchSmall(npcBox, NY, pr[1], pr[2])
         NY = NY + 26
@@ -1525,7 +544,7 @@ local function buildUI()
 
     local tabs = {}
     local tabStrokes = {}
-    local labels = {draw="绘制",aim="自瞄",item="物资",sa="寂寞",other="其他"}
+    local labels = {draw="绘制", track="追踪"}
     local currentTab = "draw"
     local function selectTab(name)
         currentTab = name
@@ -1549,12 +568,11 @@ local function buildUI()
             end
         end
         if not isMin then
-            feelBox.Visible = (name ~= "draw")
             npcBox.Visible = (name == "draw")
         end
     end
 
-    local ti=0
+    local ti = 0
     for _,k in ipairs(order) do
         local btn = new("TextButton", {
             Size=UDim2.new(1,0,0,26), Position=UDim2.fromOffset(0, ti*32),
@@ -1566,13 +584,9 @@ local function buildUI()
         local tbSt = stroke(btn, ACCENT, 1)
         tbSt.Transparency = 0
         tabStrokes[k] = tbSt
-        tabs[k]=btn
-        local function onTab()
-            if isMin then return end
-            selectTab(k)
-        end
-        btn.Activated:Connect(onTab)
-        ti=ti+1
+        tabs[k] = btn
+        btn.Activated:Connect(function() selectTab(k) end)
+        ti = ti + 1
     end
     selectTab("draw")
 
@@ -1589,7 +603,6 @@ local function buildUI()
     local function setContentVisible(v)
         tabCol.Visible = v
         contentBox.Visible = v
-        feelBox.Visible = v and currentTab ~= "draw"
         npcBox.Visible = v and currentTab == "draw"
     end
 
@@ -1604,8 +617,6 @@ local function buildUI()
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.6})
             savedPos = panel.Position
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(72, 26), Position = MINI_POS, BackgroundTransparency = 0.6})
-
-            if SnowLayer then SnowLayer.Visible = false end
 
             task.delay(0.2, function()
                 if isMin then setContentVisible(false) end
@@ -1629,8 +640,6 @@ local function buildUI()
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
-
-            if SnowLayer then SnowLayer.Visible = true end
         end
     end)
 
@@ -1645,8 +654,6 @@ local function buildUI()
             tw(panelCorner, TWEEN_UI, {CornerRadius = UDim.new(0, 10)})
             tw(topCover, TWEEN_UI, {BackgroundTransparency = 0.4})
             tw(panel, TWEEN_UI, {Size = UDim2.fromOffset(320, 280), Position = savedPos or UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 0.45})
-
-            if SnowLayer then SnowLayer.Visible = true end
         end
     end)
 
@@ -1655,85 +662,10 @@ local function buildUI()
             pcall(function() destroySkeleton(BONE_LIST[i]) end)
         end
         BONE_LIST = {}
-        for key, lab in pairs(itemLabels) do destroyItemLabel(lab) end
-        itemLabels = {}
-        CFG["saOn"] = false
-        uninstallSAHooks()
         if GUI then GUI:Destroy() end
-        for _,b in ipairs(balls) do if b.gui then b.gui:Destroy() end end
         DEAD = true
     end)
 end
-
-bind(UIS.TouchStarted:Connect(function(input)
-    local pos = Vector2.new(input.Position.X, input.Position.Y)
-    local b = ballAt(pos)
-    if b then
-        b.pressed, b.touch = true, input
-        b.dragStart, b.btnStart, b.moved = pos, b.btn.Position, false
-        b.pressTime = os.clock()
-        if b == aimBall then
-            isAiming = true
-            pcall(function() bowSound:Play() end)
-        elseif b == scopeBall then
-            if CFG["scope".."Hold"] then setScope(true) end
-        end
-        return
-    end
-    local s = sliderAt(pos)
-    if s then
-        activeSlider, activeSliderTouch = s, input
-        s.setFromX(pos.X)
-    end
-end))
-
-bind(UIS.TouchMoved:Connect(function(input)
-    if activeSlider and activeSliderTouch == input then
-        activeSlider.setFromX(input.Position.X)
-        return
-    end
-    for _,b in ipairs(balls) do
-        if b.touch == input and b.pressed and not CFG["hide".."BallUI"] then
-            local pos = Vector2.new(input.Position.X, input.Position.Y)
-            local dlt = pos - b.dragStart
-            if dlt.Magnitude > 5 then
-                b.moved = true
-                b.btn.Position = UDim2.new(b.btnStart.X.Scale, b.btnStart.X.Offset + dlt.X,
-                                        b.btnStart.Y.Scale, b.btnStart.Y.Offset + dlt.Y)
-            end
-        end
-    end
-end))
-
-bind(UIS.TouchEnded:Connect(function(input)
-    if activeSliderTouch == input then
-        activeSlider, activeSliderTouch = nil, nil
-    end
-    for _,b in ipairs(balls) do
-        if b.touch == input then
-            local tapTime = os.clock() - (b.pressTime or 0)
-            local isTap = (not b.moved) or (tapTime < 0.35)
-            b.pressed, b.touch = false, nil
-            if b == aimBall then
-                isAiming = false
-            elseif b == scopeBall then
-                if CFG["scope".."Hold"] then
-                    setScope(false)
-                elseif isTap then
-                    setScope(not scopeActive)
-                end
-            end
-        end
-    end
-end))
-
-bind(UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        isAiming = false
-        activeSlider, activeSliderTouch = nil, nil
-        if CFG["scope".."Hold"] then setScope(false) end
-    end
-end))
 
 local ESP = {}
 
@@ -1748,76 +680,92 @@ do
 end
 
 local function createBoneRenderer()
+    local rec
     if BoneDrawing then
-        local lines = {}
-        for i = 1, #BONES do
-            local l = BoneDrawing.new("Line")
-            l.Thickness = 1
-            l.Color = CFG["vis".."Color"]
-            l.Transparency = 1
-            l.Visible = false
-            lines[i] = l
-        end
-        local rec = { mode = "drawing", lines = lines, thickness = 1 }
-        BONE_LIST[#BONE_LIST + 1] = rec
-        return rec
+        rec = { mode = "drawing", lines = {}, thickness = 1 }
+    else
+        rec = { mode = "frame", frames = {}, thickness = 1 }
     end
-    local frames = {}
-    for i = 1, #BONES do
-        frames[i] = new("Frame", {
-            AnchorPoint = Vector2.new(0, 0.5),
-            BackgroundColor3 = CFG["vis".."Color"],
-            BorderSizePixel = 0, Visible = false,
-        }, GUI)
-    end
-    local rec = { mode = "frame", frames = frames, thickness = 1 }
     BONE_LIST[#BONE_LIST + 1] = rec
     return rec
 end
 
-local function drawSkeleton(r, sp, color)
-    if not r then return end
-    local sw, sh = cam.ViewportSize.X, cam.ViewportSize.Y
-    local function isSafe(pt)
-        return pt.X > -sw * 2 and pt.X < sw * 3 and pt.Y > -sh * 2 and pt.Y < sh * 3
-    end
+-- 按需增长线段池（体型不同，关节数量也不同）
+local function boneSlot(r, i)
     if r.mode == "drawing" then
-        for i, pair in ipairs(BONES) do
-            local p1, p2 = sp[pair[1]], sp[pair[2]]
-            local l = r.lines[i]
-            if p1 and p2 and isSafe(p1) and isSafe(p2) then
-                local dist = (p2 - p1).Magnitude
-                if dist > 2 and dist < 1500 then
-                    l.From, l.To = p1, p2
-                    l.Color = color
-                    l.Thickness = r.thickness
-                    l.Visible = true
-                else
-                    l.Visible = false
+        local l = r.lines[i]
+        if not l then
+            l = Drawing.new("Line")
+            l.Thickness = 1
+            l.Color = CFG["vis".."Color"]
+            l.Transparency = 1
+            l.Visible = false
+            r.lines[i] = l
+        end
+        return l
+    end
+    local f = r.frames[i]
+    if not f then
+        f = new("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            BackgroundColor3 = CFG["vis".."Color"],
+            BorderSizePixel = 0, Visible = false,
+        }, GUI)
+        r.frames[i] = f
+    end
+    return f
+end
+
+local function drawSkeleton(r, rig, color)
+    if not r then return end
+    local bones = rig and rig.bones
+    local n = bones and #bones or 0
+    local vp = cam.ViewportSize
+    local sw, sh = vp.X, vp.Y
+    local used = 0
+    for i = 1, n do
+        local bn = bones[i]
+        if bn.a.Parent and bn.b.Parent then
+            local wa = bn.a.CFrame:PointToWorldSpace(bn.al)
+            local wb = bn.b.CFrame:PointToWorldSpace(bn.bl)
+            local sa, oa = cam:WorldToViewportPoint(wa)
+            local sb, ob = cam:WorldToViewportPoint(wb)
+            if oa and ob and sa.Z > 0 and sb.Z > 0 then
+                local x1, y1, x2, y2 = sa.X, sa.Y, sb.X, sb.Y
+                if x1 > -sw * 2 and x1 < sw * 3 and y1 > -sh * 2 and y1 < sh * 3
+                    and x2 > -sw * 2 and x2 < sw * 3 and y2 > -sh * 2 and y2 < sh * 3 then
+                    local dx, dy = x2 - x1, y2 - y1
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    if len > 2 and len < 1500 then
+                        used = used + 1
+                        local o = boneSlot(r, used)
+                        if r.mode == "drawing" then
+                            o.From = Vector2.new(x1, y1)
+                            o.To = Vector2.new(x2, y2)
+                            o.Color = color
+                            o.Thickness = r.thickness
+                            o.Visible = true
+                        else
+                            o.Position = UDim2.fromOffset(x1, y1)
+                            o.Size = UDim2.fromOffset(len, 1)
+                            o.Rotation = math.deg(math.atan2(dy, dx))
+                            o.BackgroundColor3 = color
+                            o.Visible = true
+                        end
+                    end
                 end
-            else
-                l.Visible = false
             end
         end
+    end
+    if r.mode == "drawing" then
+        for i = used + 1, #r.lines do
+            local l = r.lines[i]
+            if l and l.Visible then l.Visible = false end
+        end
     else
-        for i, pair in ipairs(BONES) do
-            local p1, p2 = sp[pair[1]], sp[pair[2]]
-            local b = r.frames[i]
-            if p1 and p2 and isSafe(p1) and isSafe(p2) then
-                local dx, dy = p2.X - p1.X, p2.Y - p1.Y
-                local len = math.sqrt(dx*dx + dy*dy)
-                if len > 2 and len < 1500 then
-                    b.Visible = true
-                    b.Position = UDim2.fromOffset(p1.X, p1.Y)
-                    b.Size = UDim2.fromOffset(len, 1)
-                    b.Rotation = math.deg(math.atan2(dy, dx))
-                    b.BackgroundColor3 = color
-                else
-                    b.Visible = false
-                end
-            else
-                b.Visible = false
-            end
+        for i = used + 1, #r.frames do
+            local f = r.frames[i]
+            if f and f.Visible then f.Visible = false end
         end
     end
 end
@@ -1858,425 +806,249 @@ local function newESP()
     corner(hpBg, 2)
     local hpFg = new("Frame", {BackgroundColor3=Color3.fromRGB(0,255,0),Visible=false},h)
     corner(hpFg, 2)
-    local weaponLbl = new("TextLabel", {
-        BackgroundTransparency=1,
-        Visible=false,
-        Font=Enum.Font.Gotham,
-        TextSize=8,
-        TextColor3=Color3.fromRGB(255,210,80),
-        TextStrokeTransparency=0.2,
-        Size=UDim2.fromOffset(120,12),
-        ZIndex=6,
-        TextXAlignment=Enum.TextXAlignment.Center
-    },h)
     local bones = createBoneRenderer()
     return {
         holder=h,box=box,st=st,name=name,hpBg=hpBg,hpFg=hpFg,
-        weaponLbl=weaponLbl,
         bones=bones
     }
 end
 
-local AIM_MAX_DIST = 500
-
-local function pickTarget()
-    local effFov = CFG.fov
-    if CFG.turnedAim and TURN_INFO.valid then
-        local _, fm = getAimMods()
-        effFov = CFG.fov * fm
-    end
-    local best, bestD = nil, effFov
-    local cpos = cam.CFrame.Position
-    local vp = cam.ViewportSize
-    local ctr = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    local tested = {}
-
-    local function test(ch)
-        if not ch or not ch.Parent or tested[ch] then return end
-        tested[ch] = true
-        local hum = ch:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health <= 0 then return end
-        local aimPos = getTargetAimPos(ch)
-        if not aimPos then return end
-        if (aimPos - cpos).Magnitude > AIM_MAX_DIST then return end
-        local s, on = cam:WorldToViewportPoint(aimPos)
-        if not (on and s.Z > 0) then return end
-        local d = (Vector2.new(s.X, s.Y) - ctr).Magnitude
-        if d >= bestD then return end
-        if not isVisible(ch) then return end
-        bestD, best = d, { ch = ch, pos = aimPos, part = getTargetAimPart(ch) }
-    end
-
-    local players = P:GetPlayers()
-    for i = 1, #players do
-        local pl = players[i]
-        if pl ~= lp and pl.Character then test(pl.Character) end
-    end
-
-    -- 扫描到的真人模型默认参与自瞄
-    for i = 1, #RealModels do
-        local m = RealModels[i]
-        if m.Parent then test(m) end
-    end
-
-    -- 真正的NPC/Boss 按开关参与
-    if CFG["npc".."Master"] and CFG["npc".."Aim"] then
-        if CFG["npc".."BossAim"] then
-            for i = 1, #NPCs do
-                local m = NPCs[i]
-                if m.Parent and npcBoss[m] then test(m) end
+-- 用身体部件的世界包围盒投影出框，尺寸随体型走，不再写死 head+0.5 / root-2.6
+local function getScreenBoundingBox(ch, rig)
+    local parts = rig and rig.parts
+    if not parts or #parts == 0 then return nil end
+    local x0, y0, z0 = math.huge, math.huge, math.huge
+    local x1, y1, z1 = -math.huge, -math.huge, -math.huge
+    local any = false
+    for i = 1, #parts do
+        local p = parts[i]
+        if p.Parent then
+            local cf = p.CFrame
+            local h = p.Size * 0.5
+            for j = 1, 8 do
+                local c = CORNER[j]
+                local w = cf:PointToWorldSpace(Vector3.new(c.X * h.X, c.Y * h.Y, c.Z * h.Z))
+                if w.X < x0 then x0 = w.X end
+                if w.X > x1 then x1 = w.X end
+                if w.Y < y0 then y0 = w.Y end
+                if w.Y > y1 then y1 = w.Y end
+                if w.Z < z0 then z0 = w.Z end
+                if w.Z > z1 then z1 = w.Z end
             end
-            if best and npcBoss[best.ch] then return best end
-        end
-        for i = 1, #NPCs do
-            local m = NPCs[i]
-            if m.Parent then test(m) end
+            any = true
         end
     end
-    return best
-end
+    if not any then return nil end
 
-local SA_MAX_DIST = 700
-local function saDir(origin, pos)
-    local d = pos - origin
-    local m = d.Magnitude
-    if m < 1e-4 then return Vector3.new(0, 0, -1) end
-    return d / m
-end
-
-local function pickSilentTarget()
-    local lpChar = lp.Character
-    local root = lpChar and getTargetAimPart(lpChar)
-    local lpPos = root and root.Position or (cam and cam.CFrame.Position)
-    if not lpPos then return nil, nil end
-
-    local vp = cam.ViewportSize
-    local cx, cy = vp.X * 0.5, vp.Y * 0.5
-    local radius = CFG["saFov"]
-    if CFG.turnedSA and TURN_INFO.valid then
-        local _, fm = getAimMods()
-        radius = CFG["saFov"] * fm
+    local cx, cy, cz = (x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5
+    local on = 0
+    local mnX, mnY = math.huge, math.huge
+    local mxX, mxY = -math.huge, -math.huge
+    for j = 1, 8 do
+        local c = CORNER[j]
+        local w = Vector3.new(c.X > 0 and x1 or x0, c.Y > 0 and y1 or y0, c.Z > 0 and z1 or z0)
+        local s, vis = cam:WorldToViewportPoint(w)
+        if vis and s.Z > 0 then
+            on = on + 1
+            if s.X < mnX then mnX = s.X end
+            if s.X > mxX then mxX = s.X end
+            if s.Y < mnY then mnY = s.Y end
+            if s.Y > mxY then mxY = s.Y end
+        end
     end
-    local myTeam = lp.Team
-    local bestPart, bestPos, bestScore = nil, nil, nil
-    local tested = {}
-
-    local function consider(ch)
-        if not ch or not ch.Parent or tested[ch] then return end
-        tested[ch] = true
-        local hum = ch:FindFirstChildOfClass("Humanoid")
-        if hum and hum.Health <= 0 then return end
-        local part = getTargetAimPart(ch)
-        local pos = getTargetAimPos(ch)
-        if not pos and part then pos = part.Position end
-        if not pos then return end
-        if (lpPos - pos).Magnitude > SA_MAX_DIST then return end
-        local sp, on = cam:WorldToViewportPoint(pos)
-        if not (on and sp.Z > 0) then return end
-        local d = (Vector2.new(sp.X, sp.Y) - Vector2.new(cx, cy)).Magnitude
-        if d > radius or (bestScore and d >= bestScore) then return end
-        if CFG["saWall"] and not isVisible(ch) then return end
-        bestScore, bestPart, bestPos = d, part, pos
-    end
-
-    local players = P:GetPlayers()
-    for i = 1, #players do
-        local pl = players[i]
-        if pl ~= lp and pl.Character and (not CFG["saTeam"] or pl.Team ~= myTeam) then
-            consider(pl.Character)
+    if on >= 4 and mxX > mnX and mxY > mnY then
+        if math.abs(mnX) < 6000 and math.abs(mnY) < 6000 then
+            return mnX, mnY, mxX, mxY
         end
     end
 
-    -- 真人模型默认加入静默自瞄
-    for i = 1, #RealModels do
-        local m = RealModels[i]
-        if m.Parent then consider(m) end
-    end
-
-    if CFG["saNPC"] then
-        for i = 1, #NPCs do
-            local m = NPCs[i]
-            if m.Parent then consider(m) end
-        end
-    end
-    return bestPart, bestPos
-end
-
-SA_HOOK_CAPABLE = not not (safeGlobal("hookmetamethod") and safeGlobal("newcclosure")
-    and safeGlobal("checkcaller") and safeGlobal("getnamecallmethod"))
-
-local SA_ERR = 0
-local function saPanic()
-    SA_ERR = SA_ERR + 1
-    if SA_ERR >= 6 then
-        CFG["saOn"] = false
-        pcall(uninstallSAHooks)
-    end
-end
-
-installSAHooks = function()
-    local hookmetamethod     = safeGlobal("hookmetamethod")
-    local newcclosure        = safeGlobal("newcclosure")
-    local checkcaller        = safeGlobal("checkcaller")
-    local getnamecallmethod  = safeGlobal("getnamecallmethod")
-    local getcallingscript   = safeGlobal("getcallingscript")
-    local unpackFn = table.unpack or unpack
-    local SA_METHODS = {
-        Raycast = true, FindPartOnRay = true, findPartOnRay = true,
-        FindPartOnRayWithIgnoreList = true, FindPartOnRayWithWhitelist = true,
-    }
-    local SA_SKIP_SRC = { ControlScript = true, ControlModule = true }
-    local unhooks = {}
-    if not (hookmetamethod and newcclosure and checkcaller and getnamecallmethod) then return end
-
-    local function guard(fn, fallback)
-        return newcclosure(function(...)
-            if not CFG["saOn"] then return fallback(...) end
-            local ok, res = pcall(fn, ...)
-            if ok then return res end
-            saPanic()
-            return fallback(...)
-        end)
-    end
-
-    local function getSAPos()
-        if currentSAPart and currentSAPart.Parent then return currentSAPart.Position end
-        return currentSAPos
-    end
-
-    pcall(function()
-        local oldNamecall
-        oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-            local method = getnamecallmethod()
-            if method == "FireServer" or method == "InvokeServer" then
-                if not checkcaller() then
-                    local rawArgs = { ... }
-                    pcall(processPacketCapture, self, rawArgs)
-                end
-            end
-            local part = currentSAPart
-            local targetPos = getSAPos()
-            if not CFG["saOn"] or not targetPos then return oldNamecall(self, ...) end
-            if not SA_METHODS[method] or checkcaller() then return oldNamecall(self, ...) end
-            local args = { select(2, ...) }
-            local camPos = cam.CFrame.Position
-            local ok, res = pcall(function()
-                local callerOk = true
-                if getcallingscript then
-                    local ok2, src = pcall(getcallingscript)
-                    if ok2 and src and SA_SKIP_SRC[tostring(src)] then callerOk = false end
-                end
-                if not callerOk or math.random(1, 100) > CFG["saChance"] then return nil end
-                local origin
-                if method == "Raycast" or method == "FindPartOnRay" or method == "findPartOnRay"
-                    or method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" then
-                    local a1 = args[1]
-                    if typeof(a1) == "Ray" then origin = a1.Origin elseif typeof(a1) == "Vector3" then origin = a1 end
-                else
-                    origin = camPos
-                end
-                if not origin or (origin - camPos).Magnitude > 30 then return nil end
-                if method == "Raycast" then
-                    local o, dir = args[1], args[2]
-                    if typeof(o) == "Vector3" and typeof(dir) == "Vector3" then
-                        args[2] = saDir(o, targetPos) * dir.Magnitude
-                        return oldNamecall(self, unpackFn(args))
-                    end
-                else
-                    local ray = args[1]
-                    if typeof(ray) == "Ray" then
-                        args[1] = Ray.new(ray.Origin, saDir(ray.Origin, targetPos) * ray.Direction.Magnitude)
-                        return oldNamecall(self, unpackFn(args))
-                    end
-                end
-                return nil
-            end)
-            if ok and res ~= nil then return res end
-            if not ok then saPanic() end
-            return oldNamecall(...)
-        end))
-        unhooks[#unhooks + 1] = function() oldNamecall:UnHook() end
-    end)
-
-    if not UIS.TouchEnabled then
-        pcall(function()
-            local Mouse = lp:GetMouse()
-            local oldIndex
-            oldIndex = hookmetamethod(game, "__index", guard(function(self, key)
-                local targetPos = getSAPos()
-                if not targetPos or self ~= Mouse or checkcaller() then
-                    return oldIndex(self, key)
-                end
-                if key == "Hit" or key == "hit" then
-                    return CFrame.new(targetPos)
-                elseif key == "Target" or key == "target" then
-                    return currentSAPart
-                elseif key == "UnitRay" then
-                    local mo = Mouse.Origin
-                    return Ray.new(mo.Position, saDir(mo.Position, targetPos))
-                end
-                return oldIndex(self, key)
-            end, function(self, key) return oldIndex(self, key) end))
-            unhooks[#unhooks + 1] = function() oldIndex:UnHook() end
-        end)
-    end
-
-    local hf = safeGlobal("hookfunction")
-    if hf then
-        pcall(function()
-            local oldNew
-            oldNew = hf(Ray.new, guard(function(origin, direction)
-                local targetPos = getSAPos()
-                if not targetPos or checkcaller() then
-                    return oldNew(origin, direction)
-                end
-                if not origin or (origin - cam.CFrame.Position).Magnitude > 12 then
-                    return oldNew(origin, direction)
-                end
-                return oldNew(origin, saDir(origin, targetPos) * direction.Magnitude)
-            end, function(origin, direction) return oldNew(origin, direction) end))
-            unhooks[#unhooks + 1] = function() oldNew:UnHook() end
-        end)
-    end
-
-    SA_READY = #unhooks > 0
-    if not SA_READY then
-        unhooks = {}
-        return
-    end
-    saUnhook = function()
-        SA_READY, SA_ERR = false, 0
-        for i = 1, #unhooks do pcall(unhooks[i]) end
-        unhooks = {}
-    end
-end
-
-local AIM = nil
-local recoilAcc = 0
-
-local ITEM_SCAN_INTERVAL = 5
-local ITEM_MAX_DIST = 400
-local ITEM_LIMIT = 100
-local itemCache = {}
-local lastItemScan = 0
-
-local function matchItemCat(name)
-    if not name or name == "" then return nil end
-    local ln = string.lower(name)
-    for _, cat in ipairs(ITEM_CATS) do
-        for _, kw in ipairs(cat.words) do
-            if ln:find(kw, 1, true) then return cat end
+    -- 贴脸/出屏兜底：只投影包围盒的顶和底
+    local sT, oT = cam:WorldToViewportPoint(Vector3.new(cx, y1, cz))
+    local sB, oB = cam:WorldToViewportPoint(Vector3.new(cx, y0, cz))
+    if oT and oB and sT.Z > 0 and sB.Z > 0 then
+        local minY = math.min(sT.Y, sB.Y)
+        local maxY = math.max(sT.Y, sB.Y)
+        local height = maxY - minY
+        if height > 1 then
+            local width = height * 0.42
+            local mcx = (sT.X + sB.X) * 0.5
+            return mcx - width * 0.5, minY, mcx + width * 0.5, maxY
         end
     end
     return nil
 end
 
-local function isCharacterPart(part)
-    local model = part:FindFirstAncestorWhichIsA("Model")
-    if model then
-        if model:FindFirstChildOfClass("Humanoid") then return true end
-        if P:GetPlayerFromCharacter(model) then return true end
+local npcLabel = setmetatable({}, { __mode = "k" })
+local npcBoss  = setmetatable({}, { __mode = "k" })
+
+local NPCs = {}
+local NPC_REFRESH = 2.0
+local NPC_LIMIT = 150
+local lastNPCScan = -1
+
+--==================== 真人归属判定 ====================
+-- 真人角色不一定就是 Player.Character 本身：常被包在外层模型/文件夹里，
+-- 或者干脆是服务端造的一份“身体模型”（名字像 RobloxBody_123456）。
+-- 判出属于真人的模型一律不进 NPC 列表；对不上具体玩家的，按“真人身体”单独画。
+local DBG = false                                   -- 想看诊断就把这里改成 true
+local PLAYER_BODY = setmetatable({}, { __mode = "k" })   -- player -> 实际身体模型
+local ANON = {}                                         -- 判定为真人身体但没对上具体玩家
+local anonLabel = setmetatable({}, { __mode = "k" })
+local dbgSeen = setmetatable({}, { __mode = "k" })
+
+local AVATAR_WORDS = { "robloxbody", "avatar", "playerbody" }
+local AVATAR_FOLDERS = {
+    ["players"] = true, ["player"] = true, ["characters"] = true, ["character"] = true,
+    ["bodies"] = true, ["body"] = true, ["avatars"] = true, ["avatar"] = true,
+    ["alive"] = true, ["chars"] = true, ["entities"] = true,
+}
+
+local function nameLooksAvatar(m)
+    local ln = string.lower(m.Name)
+    for _, w in ipairs(AVATAR_WORDS) do
+        if string.find(ln, w, 1, true) then return true end
     end
     return false
 end
 
-local itemCatMemo = {}
-local function matchItemCatCached(name)
-    local c = itemCatMemo[name]
-    if c == nil then
-        local ln = string.lower(name)
-        if string.find(ln, "hitbox", 1, true) or string.find(ln, "boundingbox", 1, true)
-            or string.find(ln, "collision", 1, true) then
-            c = false
-        else
-            c = matchItemCat(name) or false
-        end
-        itemCatMemo[name] = c
+local function folderLooksAvatar(m)
+    local node, depth = m.Parent, 0
+    while node and node ~= workspace and depth < 4 do
+        if AVATAR_FOLDERS[string.lower(node.Name)] then return true end
+        node = node.Parent
+        depth = depth + 1
     end
-    return c
+    return false
 end
 
-local function refreshItems()
+local function playerOwnerMap()
+    local owner, roots = {}, {}
+    local players = P:GetPlayers()
+    for i = 1, #players do
+        local pl = players[i]
+        local ch = pl.Character
+        if not ch then ch = PLAYER_BODY[pl] end
+        if ch and ch.Parent then
+            owner[ch] = pl
+            for _, d in ipairs(ch:GetDescendants()) do owner[d] = pl end
+            local rig = getRig(ch)
+            local rp = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart
+            if rp then roots[#roots + 1] = rp.Position end
+        end
+    end
+    return owner, roots
+end
+
+local function playerById()
+    local byId = {}
+    local players = P:GetPlayers()
+    for i = 1, #players do byId[tostring(players[i].UserId)] = players[i] end
+    return byId
+end
+
+local function playerLink(m, owner, byId, hum, players)
+    local pl = owner[m] or P:GetPlayerFromCharacter(m)
+    if pl then return pl end
+    -- 沿父链往上找：套在外层模型里的真人身体
+    local node = m.Parent
+    while node and node ~= workspace and not pl do
+        pl = owner[node] or P:GetPlayerFromCharacter(node)
+        node = node.Parent
+    end
+    if pl then return pl end
+    -- 属性 / ObjectValue 上的玩家链接
+    local a = m:GetAttribute("Player") or m:GetAttribute("Owner") or m:GetAttribute("player")
+    if typeof(a) == "Instance" and a:IsA("Player") then return a end
+    for _, d in ipairs(m:GetChildren()) do
+        if d:IsA("ObjectValue") then
+            local v = d.Value
+            if typeof(v) == "Instance" and v:IsA("Player") then return v end
+        end
+    end
+    local uid = m:GetAttribute("UserId") or m:GetAttribute("PlayerUserId") or m:GetAttribute("uid")
+    if uid and byId[tostring(uid)] then return byId[tostring(uid)] end
+    -- Humanoid 显示名与在线玩家一致
+    if hum then
+        local dn = hum.DisplayName
+        if dn and dn ~= "" then
+            local ldn = string.lower(dn)
+            for i = 1, #players do
+                local p2 = players[i]
+                if string.lower(p2.Name) == ldn or string.lower(p2.DisplayName) == ldn then return p2 end
+            end
+        end
+    end
+    -- 名字里的 UserId（RobloxBody_1234567 这种）
+    local digits = string.match(m.Name, "%d%d%d%d+")
+    if digits then
+        for len = #digits, 4, -1 do
+            local sub = string.sub(digits, 1, len)
+            if byId[sub] then return byId[sub] end
+        end
+    end
+    return nil
+end
+
+local function refreshNPC()
+    if not CFG["npc".."Master"] then
+        if #NPCs > 0 then NPCs = {} end
+        if #ANON > 0 then ANON = {} end
+        return
+    end
     local now = os.clock()
-    if now - lastItemScan < ITEM_SCAN_INTERVAL then return end
-    lastItemScan = now
-    local found = {}
-    if not cam then itemCache = found; return end
-    local camPos = cam.CFrame.Position
-    local n = 0
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") and d.Name ~= "" and d.Name ~= "Handle" then
-            local cat = matchItemCatCached(d.Name)
-            if cat and CFG[cat.key] then
-                if not isCharacterPart(d) then
-                    local dist = (d.Position - camPos).Magnitude
-                    if dist <= ITEM_MAX_DIST then
-                        local model = d:FindFirstAncestorWhichIsA("Model")
-                        local key = model or d
-                        if not found[key] then
-                            n = n + 1
-                            if n > ITEM_LIMIT then break end
-                            found[key] = { part = d, cat = cat }
+    if now - lastNPCScan < NPC_REFRESH then return end
+    lastNPCScan = now
+
+    local players = P:GetPlayers()
+    local owner, roots = playerOwnerMap()
+    local byId = playerById()
+
+    local tmp, anonTmp = {}, {}
+    local n, an = 0, 0
+    for _, desc in ipairs(workspace:GetDescendants()) do
+        if desc:IsA("Model") then
+            local hum = desc:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
+                local pl = playerLink(desc, owner, byId, hum, players)
+                if pl then
+                    if not PLAYER_BODY[pl] or not PLAYER_BODY[pl].Parent then
+                        PLAYER_BODY[pl] = desc
+                    end
+                elseif nameLooksAvatar(desc) or folderLooksAvatar(desc) then
+                    an = an + 1
+                    anonTmp[an] = desc
+                    anonLabel[desc] = tr(desc.Name)
+                else
+                    -- 同位置镜像体（服务端复制的一份身体）也排除
+                    local rp = desc:FindFirstChild("HumanoidRootPart") or desc.PrimaryPart
+                    local skipNear = false
+                    if rp then
+                        for i = 1, #roots do
+                            if (rp.Position - roots[i]).Magnitude < 2.0 then skipNear = true; break end
                         end
+                    end
+                    if not skipNear then
+                        n = n + 1
+                        if n > NPC_LIMIT then break end
+                        tmp[n] = desc
+                        npcLabel[desc] = tr(desc.Name)
+                        npcBoss[desc] = isBossName(desc.Name)
                     end
                 end
             end
         end
     end
-    itemCache = found
-end
+    NPCs = tmp
+    ANON = anonTmp
 
-local function makeItemLabel(color)
-    local lb = new("TextLabel", { BackgroundTransparency = 1, Font = Enum.Font.GothamBold,
-        TextSize = 10, TextColor3 = color, TextStrokeTransparency = 0.3,
-        Size = UDim2.fromOffset(120,14), AnchorPoint = Vector2.new(0.5,1), Visible = false, ZIndex=5 }, GUI)
-    return { kind = "frame", obj = lb }
-end
-
-local lastItemDraw = 0
-local ITEM_DRAW_INTERVAL = 1 / 15
-
-local function drawItemESP()
-    if not CFG["item".."ESP"] then
-        for key, lab in pairs(itemLabels) do destroyItemLabel(lab); itemLabels[key] = nil end
-        return
-    end
-    local now = os.clock()
-    if now - lastItemDraw < ITEM_DRAW_INTERVAL then return end
-    lastItemDraw = now
-    refreshItems()
-    local camPos = cam.CFrame.Position
-    for key, it in pairs(itemCache) do
-        if not (it.part and it.part.Parent) then
-            itemCache[key] = nil
-            continue
-        end
-        local lab = itemLabels[key]
-        if not lab then
-            lab = makeItemLabel(it.cat.color)
-            itemLabels[key] = lab
-        end
-        if lab then
-            local pos = it.part.Position + Vector3.new(0, 1.5, 0)
-            local sp, on = cam:WorldToViewportPoint(pos)
-            local dist = math.floor((it.part.Position - camPos).Magnitude + 0.5)
-            if on and sp.Z > 0 and lab then
-                local text = it.cat.label .. " [" .. dist .. "m]"
-                if lab._txt ~= text then
-                    lab._txt = text
-                    lab.obj.Text = text
-                end
-                lab.obj.Position = UDim2.fromOffset(sp.X, sp.Y)
-                lab.obj.Visible = true
-            else
-                if lab.obj.Visible then lab.obj.Visible = false end
+    if DBG then
+        for i = 1, #tmp do
+            local m = tmp[i]
+            if not dbgSeen[m] then
+                dbgSeen[m] = true
+                print("[未归属/NPC] " .. m:GetFullName() .. "  hum=" .. tostring(m:FindFirstChildOfClass("Humanoid"))
+                    .. "  parent=" .. tostring(m.Parent and m.Parent.Name))
             end
-        end
-    end
-    for key, lab in pairs(itemLabels) do
-        if not itemCache[key] then
-            destroyItemLabel(lab)
-            itemLabels[key] = nil
         end
     end
 end
@@ -2295,67 +1067,47 @@ local ESP_MAX_DIST = 900
 
 local function buildList()
     espCount = 0
-    local added = {}
+    local used = {}
     local players = P:GetPlayers()
     for i = 1, #players do
         local pl = players[i]
-        if pl ~= lp then
-            local ch = pl.Character
-            local valid = false
-            if ch and ch.Parent then
-                for _, c in ipairs(ch:GetChildren()) do
-                    if c:IsA("BasePart") or c:IsA("Humanoid") or c:IsA("Model") then valid = true; break end
-                end
-            end
-            if not valid then
-                for j = 1, #RealModels do
-                    local m = RealModels[j]
-                    if m.Parent and (string.lower(m.Name) == string.lower(pl.Name) or string.lower(m.Name):find(string.lower(pl.Name), 1, true)) then
-                        ch = m; valid = true; break
-                    end
-                end
-            end
-            if valid and ch and not added[ch] then
-                added[ch] = true
-                espCount = espCount + 1
-                local it = espList[espCount]
-                if not it then it = {}; espList[espCount] = it end
-                it.ch, it.label, it.isNPC, it.isReal, it.isBoss = ch, pl.Name, false, true, false
-            end
+        local ch = pl.Character
+        -- 外层只是个空壳（没有 Humanoid）时，用真正的那份身体模型
+        if not ch or not ch:FindFirstChildOfClass("Humanoid") then
+            local fb = PLAYER_BODY[pl]
+            if fb and fb.Parent then ch = fb end
         end
-    end
-
-    -- 真人模型（兼容未挂到 Player.Character 的真人骨架）
-    for i = 1, #RealModels do
-        local m = RealModels[i]
-        if m.Parent and not added[m] then
-            added[m] = true
+        if pl ~= lp and ch then
+            used[ch] = true
             espCount = espCount + 1
             local it = espList[espCount]
             if not it then it = {}; espList[espCount] = it end
-            local label = m.Name
-            for _, pl in ipairs(P:GetPlayers()) do
-                if pl ~= lp and string.lower(m.Name):find(string.lower(pl.Name), 1, true) then
-                    label = pl.Name; break
-                end
-            end
-            it.ch, it.label, it.isNPC, it.isReal, it.isBoss = m, label, false, true, isBossName(m.Name)
+            it.ch, it.label, it.isNPC, it.isBoss = ch, pl.Name, false, false
         end
     end
-
+    -- 判成真人身体但没对上具体玩家的，也按真人画（绿色、不算 Boss）
+    for i = 1, #ANON do
+        local m = ANON[i]
+        if m.Parent and not used[m] then
+            used[m] = true
+            espCount = espCount + 1
+            local it = espList[espCount]
+            if not it then it = {}; espList[espCount] = it end
+            it.ch, it.label, it.isNPC, it.isBoss = m, anonLabel[m] or m.Name, false, false
+        end
+    end
     if CFG["npc".."Master"] and (CFG["npc".."ESP"] or CFG["npc".."Boss"]) then
         for i = 1, #NPCs do
             local m = NPCs[i]
-            if m.Parent and not added[m] then
-                added[m] = true
+            if m.Parent and not used[m] then
+                used[m] = true
                 espCount = espCount + 1
                 local it = espList[espCount]
                 if not it then it = {}; espList[espCount] = it end
-                it.ch, it.label, it.isNPC, it.isReal, it.isBoss = m, npcLabel[m] or m.Name, true, false, npcBoss[m] == true
+                it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, true, npcBoss[m] == true
             end
         end
     end
-
     for i = espCount + 1, #espList do
         local it = espList[i]
         if it and it.ch then it.ch = nil end
@@ -2372,9 +1124,13 @@ end
 
 local function updateUnit(it, camPos)
     local ch = it.ch
-    if not ch or not ch.Parent then return end
     local e = ESP[ch]
     if not e then
+        local hasPart = false
+        for _, part in ipairs(ch:GetChildren()) do
+            if part:IsA("BasePart") then hasPart = true; break end
+        end
+        if not hasPart then return end
         e = newESP()
         ESP[ch] = e
     end
@@ -2386,34 +1142,32 @@ local function updateUnit(it, camPos)
         e.hum = hum
     end
     if hum and hum.Health <= 0 then unitOff(e); return end
-
     local isNPC, isBoss = it.isNPC, it.isBoss
-    local drawOn, boxOn, nameOn, hpOn, wpnOn, skelOn
+    local drawOn, boxOn, nameOn, hpOn, skelOn
     if isNPC then
         drawOn = CFG["npc".."Master"] and (CFG["npc".."ESP"] or (isBoss and CFG["npc".."Boss"]))
         if CFG["npc".."BossOnly"] and not isBoss then drawOn = false end
         boxOn  = CFG["npc".."Box"]
         nameOn = CFG["npc".."Name"]
         hpOn   = CFG["npc".."Health"]
-        wpnOn  = CFG["npc".."Weapon"]
         skelOn = CFG["npc".."Skeleton"]
     else
-        -- 真人：主开关和真人面板都能控制
-        local realMaster = CFG["enable".."ESP"] or (CFG["npc".."Master"] and (CFG["npc".."ESP"] or CFG["npc".."Box"] or CFG["npc".."Skeleton"]))
-        drawOn = realMaster
-        boxOn  = CFG.box or CFG["npc".."Box"]
-        nameOn = CFG.name or CFG["npc".."Name"]
-        hpOn   = CFG.health or CFG["npc".."Health"]
-        wpnOn  = CFG["weaponESP"] or CFG["npc".."Weapon"]
-        skelOn = CFG.skeleton or CFG["npc".."Skeleton"]
+        drawOn = CFG["enable".."ESP"]
+        boxOn, nameOn, hpOn = CFG.box, CFG.name, CFG.health
+        skelOn = CFG.skeleton
     end
     if not drawOn then unitOff(e); return end
-
-    local aimPos = getTargetAimPos(ch)
-    if not aimPos then unitOff(e); return end
-    if (aimPos - camPos).Magnitude > ESP_MAX_DIST then unitOff(e); return end
-
-    local minX, minY, maxX, maxY = getScreenBoundingBox(ch)
+    local rig = getRig(ch)
+    local r = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
+    if not r then
+        for _, part in ipairs(ch:GetChildren()) do
+            if part:IsA("BasePart") then r = part; break end
+        end
+    end
+    if not r then unitOff(e); return end
+    local refPos = r.Position
+    if (refPos - camPos).Magnitude > ESP_MAX_DIST then unitOff(e); return end
+    local minX, minY, maxX, maxY = getScreenBoundingBox(ch, rig)
     if not minX then unitOff(e); return end
     if not e.holder.Visible then e.holder.Visible = true end
     local width = maxX - minX
@@ -2438,7 +1192,7 @@ local function updateUnit(it, camPos)
     e.box.Position = UDim2.fromOffset(drawX, drawY)
     if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
     if nameOn then
-        local dist = math.floor((aimPos - camPos).Magnitude)
+        local dist = math.floor((r.Position - camPos).Magnitude)
         if e._lastDist ~= dist or e._lastBoss ~= isBoss then
             e._lastDist, e._lastBoss = dist, isBoss
             local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
@@ -2446,11 +1200,15 @@ local function updateUnit(it, camPos)
         end
         local ncol = isBoss and BOSS_NAME_COLOR or WHITE
         if e._ncol ~= ncol then e.name.TextColor3 = ncol; e._ncol = ncol end
-
+        local headPart = (rig and rig.head) or ch:FindFirstChild("Head")
+        local nameX = cx
+        if headPart and headPart.Parent then
+            local hp, hon = cam:WorldToViewportPoint(headPart.Position)
+            if hon and hp.Z > 0 then nameX = hp.X end
+        end
         local tsz = math.clamp(math.floor(height * 0.14), 6, 8)
         if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
-
-        e.name.Position = UDim2.fromOffset(cx, drawY - 1)
+        e.name.Position = UDim2.fromOffset(nameX, drawY - 1)
     end
     if hpOn and hum then
         local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
@@ -2468,81 +1226,544 @@ local function updateUnit(it, camPos)
         e.hpBg.Visible, e.hpFg.Visible = false, false
         e._hp = nil
     end
-    if wpnOn then
-        if not e.weaponLbl.Visible then e.weaponLbl.Visible = true end
-        local raw = getWeaponNameCached(ch)
-        local show = raw and translateWeaponCached(raw) or "无武器"
-        if e._wep ~= show then e.weaponLbl.Text = show; e._wep = show end
-        local ww = math.clamp(width, 40, 140)
-        e.weaponLbl.Size = UDim2.fromOffset(ww, 12)
-        e.weaponLbl.Position = UDim2.fromOffset(cx - ww / 2, maxY + 1)
-    elseif e.weaponLbl.Visible then
-        e.weaponLbl.Visible = false
-        e._wep = nil
-    end
     if skelOn then
-        local pts = getSkeletonPoints(ch)
-        local sp = e.sp
-        if not sp then sp = {}; e.sp = sp end
-        table.clear(sp)
-        for k, v in pairs(pts) do
-            local p, on = cam:WorldToViewportPoint(v)
-            if on and p.Z > 0 and math.abs(p.X) < 5000 and math.abs(p.Y) < 5000 then
-                sp[k] = Vector2.new(p.X, p.Y)
-            end
+        if rig and rig.bones and #rig.bones > 0 then
+            drawSkeleton(e.bones, rig, skelColor)
+            e._skeld = true
+        elseif e._skeld then
+            hideSkeleton(e.bones); e._skeld = false
         end
-        drawSkeleton(e.bones, sp, skelColor)
-        e._skeld = true
     else
         if e._skeld then hideSkeleton(e.bones); e._skeld = false end
     end
 end
 
+--==================================================================
+-- 子弹追踪（弹道可视化）
+-- 监听 workspace 里新出现的快速小部件 / 名字命中弹体的部件，画它的飞行轨迹，
+-- 并按当前速度外推一段预测弹道（射线检测停在命中点）。
+--==================================================================
+local BULLET_WORDS = {
+    "bullet", "proj", "projectile", "tracer", "shot", "shell", "missile",
+    "rocket", "arrow", "bolt", "pellet", "弹", "子弹",
+}
+local BULLETS = {}
+local BULLET_MAP = setmetatable({}, { __mode = "k" })
+local BULLET_LIFE = 2.5
+local BULLET_MAX = 64
+local BULLET_TRAIL = 8
+local BT_MODE = nil
+local BT_LINES, BT_FRAMES = {}, {}
+local BT_PARAMS = nil
+local BT_OWNER = nil
+local BT_SCAN_AT = 0
+
+do
+    local ok = pcall(function()
+        local l = Drawing.new("Line")
+        l.Visible = false
+        l:Remove()
+    end)
+    BT_MODE = ok and "drawing" or "frame"
+end
+
+local function isBulletName(name)
+    local ln = string.lower(name)
+    for _, w in ipairs(BULLET_WORDS) do
+        if string.find(ln, w, 1, true) then return true end
+    end
+    return false
+end
+
+local function looksBullet(p)
+    if not p:IsA("BasePart") then return false end
+    if p.Size.Magnitude > 8 then return false end
+    if isBulletName(p.Name) then return true end
+    local v = p.AssemblyLinearVelocity
+    return v.Magnitude > 160
+end
+
+local function bulletReset()
+    BULLETS = {}
+    BULLET_MAP = setmetatable({}, { __mode = "k" })
+end
+
+local function addBullet(p)
+    if BULLET_MAP[p] then return end
+    if #BULLETS >= BULLET_MAX then
+        local old = BULLETS[1]
+        if old then BULLET_MAP[old.part] = nil end
+        table.remove(BULLETS, 1)
+    end
+    local rec = { part = p, t0 = os.clock(), trail = {}, sp = {} }
+    BULLET_MAP[p] = rec
+    BULLETS[#BULLETS + 1] = rec
+end
+
+local function scanBullets()
+    for _, d in ipairs(workspace:GetDescendants()) do
+        if d:IsA("BasePart") and looksBullet(d) then addBullet(d) end
+    end
+end
+
+bind(workspace.DescendantAdded:Connect(function(d)
+    if not CFG["bullet".."Master"] then return end
+    if d:IsA("BasePart") and looksBullet(d) then addBullet(d) end
+end))
+
+local function btSlot(i)
+    if BT_MODE == "drawing" then
+        local l = BT_LINES[i]
+        if not l then
+            l = Drawing.new("Line")
+            l.Thickness = 1.2
+            l.Transparency = 1
+            l.Visible = false
+            BT_LINES[i] = l
+        end
+        return l
+    end
+    local f = BT_FRAMES[i]
+    if not f then
+        f = new("Frame", {
+            AnchorPoint = Vector2.new(0, 0.5),
+            BorderSizePixel = 0,
+            BackgroundColor3 = CFG["bulletColor"],
+            Visible = false,
+        }, GUI)
+        BT_FRAMES[i] = f
+    end
+    return f
+end
+
+local function btLine(i, x1, y1, x2, y2, color, alpha)
+    local o = btSlot(i)
+    if BT_MODE == "drawing" then
+        o.From = Vector2.new(x1, y1)
+        o.To = Vector2.new(x2, y2)
+        o.Color = color
+        o.Transparency = alpha
+        o.Visible = true
+    else
+        local dx, dy = x2 - x1, y2 - y1
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len >= 0.6 then
+            o.Position = UDim2.fromOffset(x1, y1)
+            o.Size = UDim2.fromOffset(len, 1)
+            o.Rotation = math.deg(math.atan2(dy, dx))
+            o.BackgroundColor3 = color
+            o.BackgroundTransparency = 1 - alpha
+            o.Visible = true
+        else
+            o.Visible = false
+        end
+    end
+end
+
+local function btHideFrom(n)
+    if BT_MODE == "drawing" then
+        for i = n + 1, #BT_LINES do
+            local l = BT_LINES[i]
+            if l.Visible then l.Visible = false end
+        end
+    else
+        for i = n + 1, #BT_FRAMES do
+            local f = BT_FRAMES[i]
+            if f.Visible then f.Visible = false end
+        end
+    end
+end
+
+local function bulletParams()
+    local owner = lp.Character
+    if BT_OWNER ~= owner or not BT_PARAMS then
+        BT_OWNER = owner
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.IgnoreWater = true
+        rp.FilterDescendantsInstances = owner and { owner } or {}
+        BT_PARAMS = rp
+    end
+    return BT_PARAMS
+end
+
+local function updateBullets()
+    local on = CFG["bullet".."Master"]
+    if not on or DEAD or not GUI or not cam then
+        if #BULLETS > 0 then bulletReset() end
+        if #BT_LINES > 0 or #BT_FRAMES > 0 then btHideFrom(0) end
+        if BT_DIAG and BT_DIAG.Text ~= "追踪 0" then BT_DIAG.Text = "追踪 0" end
+        return
+    end
+
+    local now = os.clock()
+    if now - BT_SCAN_AT > 5 then
+        BT_SCAN_AT = now
+        scanBullets()
+    end
+
+    local params = bulletParams()
+    local color = CFG["bulletColor"]
+    local vp = cam.ViewportSize
+    local sw, sh = vp.X, vp.Y
+    local used = 0
+    local i = 1
+    while i <= #BULLETS do
+        local rec = BULLETS[i]
+        local p = rec.part
+        local alive = p and p.Parent and (now - rec.t0) <= BULLET_LIFE
+        if not alive then
+            BULLET_MAP[p] = nil
+            table.remove(BULLETS, i)
+        else
+            local pos = p.Position
+            local vel = p.AssemblyLinearVelocity
+            local tr = rec.trail
+            local lastP = tr[#tr]
+            if not lastP or (pos - lastP).Magnitude > 0.4 then
+                tr[#tr + 1] = pos
+                if #tr > BULLET_TRAIL then table.remove(tr, 1) end
+            end
+
+            local sp = rec.sp
+            table.clear(sp)
+            for k = 1, #tr do
+                local s, okp = cam:WorldToViewportPoint(tr[k])
+                if okp and s.Z > 0 and math.abs(s.X) < sw * 3 and math.abs(s.Y) < sh * 3 then
+                    sp[k] = Vector2.new(s.X, s.Y)
+                end
+            end
+
+            if CFG["bullet".."Tracer"] then
+                for k = 2, #tr do
+                    local a, b = sp[k - 1], sp[k]
+                    if a and b then
+                        local len = (b - a).Magnitude
+                        if len > 0.6 and len < 2500 then
+                            used = used + 1
+                            btLine(used, a.X, a.Y, b.X, b.Y, color, 1)
+                        end
+                    end
+                end
+            end
+
+            if CFG["bullet".."Hit"] and vel.Magnitude > 1 and sp[#tr] then
+                local dir = vel.Unit
+                local reach = math.min(vel.Magnitude * 0.12, 160)
+                local endPos = pos + dir * reach
+                local okr, res = pcall(function()
+                    return workspace:Raycast(pos, dir * reach, params)
+                end)
+                if okr and res then endPos = res.Position end
+                local se, oke = cam:WorldToViewportPoint(endPos)
+                if oke and se.Z > 0 then
+                    local a = sp[#tr]
+                    local b = Vector2.new(se.X, se.Y)
+                    local len = (b - a).Magnitude
+                    if len > 0.6 and len < 2500 then
+                        used = used + 1
+                        btLine(used, a.X, a.Y, b.X, b.Y, color, 0.45)
+                    end
+                end
+            end
+
+            i = i + 1
+        end
+    end
+    btHideFrom(used)
+    if BT_DIAG then
+        local txt = "追踪 " .. #BULLETS .. " · 距离 900"
+        if BT_DIAG.Text ~= txt then BT_DIAG.Text = txt end
+    end
+end
+
+local btAccum = 0
+local BT_HZ = 30
 bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
+    btAccum = btAccum + dt
+    if btAccum < 1 / BT_HZ then return end
+    btAccum = 0
+    if cam ~= workspace.CurrentCamera then cam = workspace.CurrentCamera end
+    local ok = pcall(updateBullets)
+    if not ok then btHideFrom(0) end
+end))
 
-    updateSnow(dt)
+--==================================================================
+-- FOX 圈：屏幕中心 FOV 圈 + 锁定线（线指向圈内离准星最近的目标）
+--==================================================================
+local FOX = { ready = false, mode = nil, target = nil, tname = "" }
+local foxRing, foxLine, foxRingFrame, foxRingStroke, foxLineFrame
+
+do
+    local ok = pcall(function()
+        local c = Drawing.new("Circle")
+        c.Visible = false
+        c:Remove()
+    end)
+    FOX.mode = ok and "drawing" or "frame"
+end
+
+local function foxPrepare()
+    if FOX.ready or not GUI then return end
+    if FOX.mode == "drawing" then
+        foxRing = Drawing.new("Circle")
+        foxRing.Filled = false
+        foxRing.Thickness = 1.5
+        foxRing.Transparency = 1
+        foxRing.Visible = false
+        foxLine = Drawing.new("Line")
+        foxLine.Thickness = 1.5
+        foxLine.Transparency = 1
+        foxLine.Visible = false
+    else
+        foxRingFrame = new("Frame", {BackgroundTransparency = 1, Visible = false, ZIndex = 20}, GUI)
+        foxRingStroke = new("UIStroke", {Thickness = 1.5, Color = CFG["foxColor"]}, foxRingFrame)
+        corner(foxRingFrame, 400)
+        foxLineFrame = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
+            BackgroundColor3 = CFG["foxColor"], Visible = false, ZIndex = 20}, GUI)
+    end
+    FOX.ready = true
+end
+
+local function foxHide()
+    if not FOX.ready then return end
+    if FOX.mode == "drawing" then
+        if foxRing then foxRing.Visible = false end
+        if foxLine then foxLine.Visible = false end
+    else
+        if foxRingFrame then foxRingFrame.Visible = false end
+        if foxLineFrame then foxLineFrame.Visible = false end
+    end
+end
+
+local function foxDraw(center, radius, target)
+    foxPrepare()
+    if not FOX.ready then return end
+    local col = CFG["foxColor"]
+    if FOX.mode == "drawing" then
+        foxRing.Position = center
+        foxRing.Radius = radius
+        foxRing.Color = col
+        foxRing.Visible = CFG["fox".."Circle"]
+        if target and CFG["fox".."Line"] then
+            foxLine.From = center
+            foxLine.To = target
+            foxLine.Color = col
+            foxLine.Visible = true
+        else
+            foxLine.Visible = false
+        end
+    else
+        local f = foxRingFrame
+        if CFG["fox".."Circle"] then
+            f.Visible = true
+            f.Size = UDim2.fromOffset(radius * 2, radius * 2)
+            f.Position = UDim2.fromOffset(center.X - radius, center.Y - radius)
+            corner(f, radius)
+            foxRingStroke.Color = col
+        else
+            f.Visible = false
+        end
+        if target and CFG["fox".."Line"] then
+            local dx, dy = target.X - center.X, target.Y - center.Y
+            local len = math.sqrt(dx * dx + dy * dy)
+            if len > 1 then
+                foxLineFrame.Visible = true
+                foxLineFrame.Position = UDim2.fromOffset(center.X, center.Y)
+                foxLineFrame.Size = UDim2.fromOffset(len, 1)
+                foxLineFrame.Rotation = math.deg(math.atan2(dy, dx))
+                foxLineFrame.BackgroundColor3 = col
+            else
+                foxLineFrame.Visible = false
+            end
+        else
+            foxLineFrame.Visible = false
+        end
+    end
+end
+
+local function foxConsider(ch, label, best, bestD, center)
+    local rig = getRig(ch)
+    local head = (rig and rig.head) or ch:FindFirstChild("Head")
+    if not head or not head.Parent then return best, bestD end
+    local s, on = cam:WorldToViewportPoint(head.Position)
+    if not on or s.Z <= 0 then return best, bestD end
+    local p = Vector2.new(s.X, s.Y)
+    local d = (p - center).Magnitude
+    if d < bestD then
+        FOX.target = ch
+        FOX.tname = label or ch.Name
+        return p, d
+    end
+    return best, bestD
+end
+
+local function updateFox()
+    if not CFG["fox".."Master"] or DEAD or not GUI or not cam then
+        FOX.target = nil
+        foxHide()
+        return
+    end
+    local vp = cam.ViewportSize
+    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+    local radius = CFG["foxRadius"]
+    local best, bestD = nil, radius
+
+    local players = P:GetPlayers()
+    for i = 1, #players do
+        local pl = players[i]
+        if pl ~= lp then
+            local ch = pl.Character
+            if not ch or not ch:FindFirstChildOfClass("Humanoid") then ch = PLAYER_BODY[pl] end
+            if ch and ch.Parent then
+                best, bestD = foxConsider(ch, pl.Name, best, bestD, center)
+            end
+        end
+    end
+    for i = 1, #ANON do
+        local m = ANON[i]
+        if m.Parent then
+            best, bestD = foxConsider(m, anonLabel[m] or m.Name, best, bestD, center)
+        end
+    end
+    for i = 1, #NPCs do
+        local m = NPCs[i]
+        if m.Parent then
+            best, bestD = foxConsider(m, npcLabel[m] or m.Name, best, bestD, center)
+        end
+    end
+    if not best then FOX.target = nil end
+
+    foxDraw(center, radius, best)
+    if BT_DIAG then
+        local nm = best and FOX.tname or "无"
+        if #nm > 10 then nm = string.sub(nm, 1, 10) end
+        local txt = "追踪 " .. #BULLETS .. " · 锁定 " .. nm
+        if BT_DIAG.Text ~= txt then BT_DIAG.Text = txt end
+    end
+end
+
+local foxAccum = 0
+bind(RS.RenderStepped:Connect(function(dt)
+    if DEAD or not GUI then return end
+    foxAccum = foxAccum + dt
+    if foxAccum < 1 / 30 then return end
+    foxAccum = 0
+    if cam ~= workspace.CurrentCamera then cam = workspace.CurrentCamera end
+    local ok = pcall(updateFox)
+    if not ok then foxHide() end
+end))
+
+--==================================================================
+-- 弹道重定向
+-- 你抓到的 CLProject：参数3 是 { projectiles = { {startPos, startVel, seed, projectileID}, ... }, ammoType }
+-- 起点和初速都由客户端上传，服务器照单收。这里只改 startVel 不改 seed/ID，
+-- 让它从 startPos 直接指向 FOX 线上锁的那个人（带重力下坠 + 目标移动提前量）。
+--==================================================================
+CFG["aim".."Master"] = true
+CFG["aim".."Lead"]   = 0.85
+CFG["aim".."Drop"]   = true
+
+local function aimPointOf(ch)
+    local rig = getRig(ch)
+    local head = (rig and rig.head) or ch:FindFirstChild("Head")
+    if head and head.Parent then
+        return head.Position - Vector3.new(0, head.Size.Y * 0.5, 0)   -- 头部下沿＝脖子/胸口高度
+    end
+    local root = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart")
+    if root and root.Parent then return root.Position end
+    return nil
+end
+
+local function aimSolve(sp, goal, speed)
+    local aim = goal
+    local g = workspace.Gravity
+    for _ = 1, 3 do
+        local t = (aim - sp).Magnitude / speed
+        aim = goal + Vector3.new(0, 0.5 * g * t * t, 0)
+    end
+    local d = aim - sp
+    if d.Magnitude < 0.01 then return nil end
+    return d.Unit * speed
+end
+
+local function aimPatchShot(bag)
+    local tgt = FOX.target
+    if not (CFG["aim".."Master"] and tgt and tgt.Parent) then return false end
+    local goal = aimPointOf(tgt)
+    if not goal then return false end
+    local root = tgt:FindFirstChild("HumanoidRootPart")
+    local lead = (root and root.AssemblyLinearVelocity) or Vector3.new(0, 0, 0)
+    local moved = false
+    local list = bag.projectiles
+    for i = 1, #list do
+        local pr = list[i]
+        if type(pr) == "table" then
+            local sp, sv = pr.startPos, pr.startVel
+            if typeof(sp) == "Vector3" and typeof(sv) == "Vector3" then
+                local speed = sv.Magnitude
+                if speed > 1 then
+                    local t = (goal - sp).Magnitude / speed
+                    local goal2 = goal + lead * (t * CFG["aim".."Lead"])
+                    local nv
+                    if CFG["aim".."Drop"] then
+                        nv = aimSolve(sp, goal2, speed)
+                    else
+                        local d = goal2 - sp
+                        nv = d.Magnitude > 0.01 and d.Unit * speed or nil
+                    end
+                    if nv then
+                        pr.startVel = nv
+                        moved = true
+                    end
+                end
+            end
+        end
+    end
+    return moved
+end
+
+local aimHooked = false
+local function aimHook()
+    if aimHooked then return end
+    if not hookmetamethod then
+        print("[aim] 执行器不支持 hookmetamethod，改不了发射包")
+        return
+    end
+    local ok = pcall(function()
+        local old
+        old = hookmetamethod(game, "__namecall", function(self, ...)
+            local method = getnamecallmethod()
+            if (method == "FireServer" or method == "InvokeServer") and not checkcaller() then
+                if CFG["aim".."Master"] then
+                    local args = { ... }
+                    for i = 1, #args do
+                        local v = args[i]
+                        if type(v) == "table" and type(v.projectiles) == "table" then
+                            pcall(aimPatchShot, v)
+                            break
+                        end
+                    end
+                end
+            end
+            return old(self, ...)
+        end)
+    end)
+    aimHooked = ok
+    if not ok then print("[aim] namecall 挂钩失败") end
+end
+aimHook()
+
+bind(RS.RenderStepped:Connect(function(dt)
+    if DEAD or not GUI then return end
 
     local curCam = workspace.CurrentCamera
     if curCam ~= cam then
         cam = curCam
-        scopeActive = false
-        baseFOV = curCam and curCam.FieldOfView or baseFOV
     end
     if not cam then return end
-    local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    if scopeActive then
-        local wantFov = CFG["scope".."Fov"]
-        if math.abs(cam.FieldOfView - wantFov) > 0.5 then cam.FieldOfView = wantFov end
-    else
-        if math.abs(cam.FieldOfView - baseFOV) > 0.5 then baseFOV = cam.FieldOfView end
-    end
-    local wantAim = isAiming or (scopeActive and CFG["scope".."AutoAim"])
-    if CFG["aim".."Assist"] and wantAim and not aimBall.moved and AIM then
-        local effSmooth = CFG.smooth
-        local effPred   = CFG.pred
-        if CFG.turnedAim and TURN_INFO.valid then
-            local sm, _, pb = getAimMods()
-            effSmooth = CFG.smooth * sm
-            effPred   = CFG.pred + pb
-        end
-        local aimPos = AIM.pos
-        if effPred > 0 and AIM.ch then
-            local v = getVel(AIM.ch, aimPos)
-            aimPos = aimPos + v * (effPred / 1000)
-        end
-        local alpha = 1 - (effSmooth / 100) * 0.97
-        cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
-        if CFG.recoil > 0 then
-            local maxR = (CFG.recoil / 100) * 0.12
-            recoilAcc = math.min(recoilAcc + dt * maxR * 2.2, maxR)
-            cam.CFrame = cam.CFrame * CFrame.Angles(-recoilAcc, 0, 0)
-        end
-    else
-        recoilAcc = recoilAcc * 0.86
-        if recoilAcc < 0.0004 then recoilAcc = 0 end
-    end
+
     heavyAccum = heavyAccum + dt
     if heavyAccum < heavyDt then return end
     heavyAccum = 0
@@ -2555,77 +1776,10 @@ bind(RS.RenderStepped:Connect(function(dt)
         end
     end
 
-    refreshModels()
-    updateTurnIndicator()
-    updateTurnHud()
-    drawItemESP()
-
-    local needTarget = (CFG["aim".."Assist"] and wantAim) or CFG["show".."Fov"]
-    AIM = needTarget and pickTarget() or nil
-    if CFG["saOn"] and not SA_READY and not saUnhook then
-        if SA_HOOK_CAPABLE then
-            installSAHooks()
-        else
-            CFG["saOn"] = false
-        end
-    elseif not CFG["saOn"] and saUnhook then
-        uninstallSAHooks()
-    end
-    currentSAPart, currentSAPos = CFG["saOn"] and pickSilentTarget() or nil
-    if not CFG["saOn"] then currentSAPart, currentSAPos = nil, nil end
-
-    local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
-    for i = 1, #balls do
-        local b = balls[i]
-        if b.btn.Visible ~= ballShow then b.btn.Visible = ballShow end
-        if ballShow then
-            local tr = (b == scopeBall and scopeActive) and 0.05 or ((b.pressed and 0.05) or 0.15)
-            if b.btn.BackgroundTransparency ~= tr then b.btn.BackgroundTransparency = tr end
-            if b.btn.TextTransparency ~= 0 then b.btn.TextTransparency = 0 end
-            local stTr = (b.pressed or (b == scopeBall and scopeActive)) and 0 or 0.1
-            if b.stroke.Transparency ~= stTr then b.stroke.Transparency = stTr end
-        end
-    end
-    if FovCircle then
-        local fv = CFG["show".."Fov"]
-        if FovCircle.Visible ~= fv then FovCircle.Visible = fv end
-    end
-    if SAFovCircle then
-        local sv = CFG["saOn"] and CFG["saShowFov"]
-        if SAFovCircle.Visible ~= sv then SAFovCircle.Visible = sv end
-    end
-    if SATracer then
-        local tp = currentSAPos
-        if CFG["saOn"] and CFG["saTracer"] and tp then
-            local ssp, son = cam:WorldToViewportPoint(tp)
-            if son and ssp.Z > 0 and ssp.X >= 0 and ssp.X <= vp.X and ssp.Y >= 0 and ssp.Y <= vp.Y then
-                local sdx, sdy = ssp.X - center.X, ssp.Y - center.Y
-                SATracer.Visible = true
-                SATracer.Position = UDim2.fromOffset((center.X + ssp.X) / 2, (center.Y + ssp.Y) / 2)
-                SATracer.Size = UDim2.fromOffset(math.sqrt(sdx * sdx + sdy * sdy), 1.5)
-                SATracer.Rotation = math.deg(math.atan2(sdy, sdx))
-            elseif SATracer.Visible then
-                SATracer.Visible = false
-            end
-        elseif SATracer.Visible then
-            SATracer.Visible = false
-        end
-    end
-    if TracerLine then
-        if CFG["show".."Fov"] and AIM then
-            local sp, onScreen = cam:WorldToViewportPoint(AIM.pos)
-            if onScreen and sp.Z > 0 and sp.X >= 0 and sp.X <= vp.X and sp.Y >= 0 and sp.Y <= vp.Y then
-                local dx, dy = sp.X - center.X, sp.Y - center.Y
-                TracerLine.Visible = true
-                TracerLine.Position = UDim2.fromOffset((center.X + sp.X) / 2, (center.Y + sp.Y) / 2)
-                TracerLine.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
-                TracerLine.Rotation = math.deg(math.atan2(dy, dx))
-            elseif TracerLine.Visible then
-                TracerLine.Visible = false
-            end
-        elseif TracerLine.Visible then
-            TracerLine.Visible = false
-        end
+    if CFG["npc".."Master"] and (CFG["npc".."ESP"] or CFG["npc".."Boss"]) then
+        refreshNPC()
+    elseif #NPCs > 0 then
+        NPCs = {}
     end
 
     buildList()
@@ -2658,26 +1812,5 @@ end))
 
 local okB, errB = pcall(buildUI)
 if not okB then
-    print("[798] 界面构建失败: "..tostring(errB))
-    local t = Instance.new("TextLabel", Instance.new("ScreenGui", game:GetService("CoreGui")))
-    t.Size = UDim2.new(1, 0, 0, 60); t.Position = UDim2.new(0, 0, 0, 56)
-    t.TextColor3 = Color3.fromRGB(255, 80, 80); t.TextWrapped = true
-    t.Text = "798 出错: "..tostring(errB)
-else
-    TurnDirFrame = new("Frame", {
-        BackgroundColor3 = Color3.fromRGB(255, 100, 100),
-        BorderSizePixel = 0, Visible = false,
-        ZIndex = 6, AnchorPoint = Vector2.new(0, 0.5),
-    }, GUI)
-
-    TurnHud = new("TextLabel", {
-        Size = UDim2.fromOffset(220, 90),
-        Position = UDim2.new(0, 10, 0, 10),
-        BackgroundTransparency = 1, Text = "",
-        TextColor3 = Color3.fromRGB(100, 200, 255),
-        TextSize = 11, Font = Enum.Font.Code,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextYAlignment = Enum.TextYAlignment.Top,
-        ZIndex = 6, Visible = false,
-    }, GUI)
+    print("[UI] 构建失败: "..tostring(errB))
 end
