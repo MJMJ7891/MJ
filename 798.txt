@@ -1672,12 +1672,97 @@ bind(RS.RenderStepped:Connect(function(dt)
 end))
 
 --==================================================================
+-- 本地弹道预览
+-- 不依赖游戏有没有弹体部件：把自己这次实际上传的 startPos/startVel 画成抛物线，
+-- 一眼就能看到“改没改到方向、会不会被墙挡住”，服务端收不收都不影响这条线。
+--==================================================================
+local PV = {}
+local PV_MAX = 8
+local PV_LIFE = 0.55
+local PV_STEP = 0.035
+local PV_SEG = 12
+local pvFrames = {}
+
+local function pvPush(sp, sv)
+    if not CFG["aim".."Show"] then return end
+    PV[#PV + 1] = { sp = sp, sv = sv, t0 = os.clock() }
+    while #PV > PV_MAX do table.remove(PV, 1) end
+end
+
+local function pvSlot(i)
+    local f = pvFrames[i]
+    if not f then
+        f = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
+            BackgroundColor3 = CFG["aimColor"], Visible = false, ZIndex = 19}, GUI)
+        pvFrames[i] = f
+    end
+    return f
+end
+
+local function updatePreview()
+    if not CFG["aim".."Show"] or DEAD or not GUI then
+        for i = 1, #pvFrames do
+            if pvFrames[i].Visible then pvFrames[i].Visible = false end
+        end
+        return
+    end
+    local now = os.clock()
+    local g = Vector3.new(0, -workspace.Gravity, 0)
+    local used = 0
+    local i = 1
+    while i <= #PV do
+        local pv = PV[i]
+        local t0 = now - pv.t0
+        if t0 > PV_LIFE then
+            table.remove(PV, i)
+        else
+            local prev = nil
+            for k = 0, PV_SEG do
+                local tt = t0 + k * PV_STEP
+                local pos = pv.sp + pv.sv * tt + g * (0.5 * tt * tt)
+                local s = toScreen(pos)
+                if prev and s then
+                    local dx, dy = s.X - prev.X, s.Y - prev.Y
+                    local len = math.sqrt(dx * dx + dy * dy)
+                    if len > 0.8 and len < 3000 then
+                        used = used + 1
+                        local f = pvSlot(used)
+                        f.Visible = true
+                        f.Position = UDim2.fromOffset(prev.X, prev.Y)
+                        f.Size = UDim2.fromOffset(len, 1)
+                        f.Rotation = math.deg(math.atan2(dy, dx))
+                        f.BackgroundColor3 = CFG["aimColor"]
+                        f.BackgroundTransparency = math.clamp(k / PV_SEG, 0, 0.75)
+                    end
+                end
+                prev = s
+            end
+            i = i + 1
+        end
+    end
+    for k = used + 1, #pvFrames do
+        if pvFrames[k].Visible then pvFrames[k].Visible = false end
+    end
+end
+
+local pvAccum = 0
+bind(RS.RenderStepped:Connect(function(dt)
+    if DEAD or not GUI then return end
+    pvAccum = pvAccum + dt
+    if pvAccum < 1 / 30 then return end
+    pvAccum = 0
+    pcall(updatePreview)
+end))
+
+--==================================================================
 -- 弹道重定向
 -- 你抓到的 CLProject：参数3 是 { projectiles = { {startPos, startVel, seed, projectileID}, ... }, ammoType }
--- 起点和初速都由客户端上传，服务器照单收。这里只改 startVel 不改 seed/ID，
--- 让它从 startPos 直接指向 FOX 线上锁的那个人（带重力下坠 + 目标移动提前量）。
+-- 起点和初速都由客户端上传。这里只改 startVel（以及同步方向参数），
+-- 不改 seed/ID，让它从 startPos 直接指向 FOX 线上锁的那个人（重力下坠 + 移动提前量）。
 --==================================================================
 CFG["aim".."Master"] = true
+CFG["aim".."Show"]   = true
+CFG["aimColor"]      = Color3.fromRGB(80, 255, 160)
 CFG["aim".."Lead"]   = 0.85
 CFG["aim".."Drop"]   = true
 CFG["aim".."Mode"]   = "both"   -- vel=只改 startVel / dir=只改方向参数 / both=两个一起改
@@ -1736,6 +1821,7 @@ local function aimPatchShot(bag, patchVel)
                         if patchVel then pr.startVel = nv end
                         dir = dir or nv.Unit
                         count = count + 1
+                        pvPush(sp, nv)
                     end
                 end
             end
