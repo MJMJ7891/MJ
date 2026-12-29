@@ -420,6 +420,57 @@ local function makeSwitchSmall(page, y, label, key)
     return row
 end
 
+--==================================================================
+-- 抓包：所有 FireServer / InvokeServer 的调用都记在这里，面板第 3 页直接看
+--==================================================================
+CFG["capOn"] = true
+local CAP = {}
+local CAP_MAX = 60
+
+local function capFmt(v, d)
+    d = d or 0
+    local t = typeof(v)
+    if t == "table" then
+        if d >= 3 then return "{..}" end
+        local parts, n = {}, 0
+        for k, val in pairs(v) do
+            n = n + 1
+            if n > 6 then parts[#parts + 1] = ".." break end
+            parts[#parts + 1] = tostring(k) .. "=" .. capFmt(val, d + 1)
+        end
+        return "{" .. table.concat(parts, ",") .. "}"
+    elseif t == "Vector3" then
+        return string.format("V3(%.2f,%.2f,%.2f)", v.X, v.Y, v.Z)
+    elseif t == "CFrame" then
+        local p = v.Position
+        return string.format("CF(%.1f,%.1f,%.1f)", p.X, p.Y, p.Z)
+    elseif t == "Instance" then
+        return v.Name
+    elseif t == "number" then
+        return string.format("%.4g", v)
+    else
+        return tostring(v)
+    end
+end
+
+local function capAdd(self, method, ...)
+    if not CFG["capOn"] then return end
+    local n = select("#", ...)
+    local parts, isShot = {}, false
+    for i = 1, n do
+        if i > 6 then parts[#parts + 1] = ".." break end
+        local v = select(i, ...)
+        if type(v) == "table" and type(rawget(v, "projectiles")) == "table" then isShot = true end
+        parts[#parts + 1] = capFmt(v, 0)
+    end
+    local name = "?"
+    pcall(function() name = self:GetFullName() end)
+    local line = string.format("%s[%s] %s(%s)", isShot and ">> " or "", method, name, table.concat(parts, ", "))
+    if #line > 500 then line = line:sub(1, 500) .. ".." end
+    CAP[#CAP + 1] = line
+    while #CAP > CAP_MAX do table.remove(CAP, 1) end
+end
+
 local tabCol, contentBox
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
@@ -481,7 +532,7 @@ local function buildUI()
     contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=10},panel)
 
     local pages = {}
-    local order = {"draw", "track"}
+    local order = {"draw", "track", "cap"}
     for _,k in ipairs(order) do
         pages[k] = new("ScrollingFrame", {
             Size=UDim2.new(1,0,1,0),
@@ -579,6 +630,29 @@ local function buildUI()
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, ZIndex = 11}, pages.track)
 
+    -- 抓包页：抓包开关 + 清空 + 记录列表
+    makeSwitch(pages.cap, 0, "抓包开关", "capOn")
+    local capClear = new("TextButton", {Size=UDim2.new(0,60,0,18),Position=UDim2.fromOffset(2,30),
+        BackgroundColor3=ELEM_BG,Text="清空",TextColor3=ACCENT,
+        Font=Enum.Font.GothamBold,TextSize=9,AutoButtonColor=false,ZIndex=12}, pages.cap)
+    corner(capClear,4)
+    local capLabel = new("TextLabel", {Size=UDim2.new(1,0,0,0),Position=UDim2.fromOffset(0,54),
+        BackgroundTransparency=1,Text="",Font=Enum.Font.Code,TextSize=8,TextColor3=SUB_TEXT_COLOR,
+        TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
+        TextWrapped=true,AutomaticSize=Enum.AutomaticSize.Y,ZIndex=11}, pages.cap)
+    capClear.MouseButton1Click:Connect(function() CAP = {}; capLabel.Text = "" end)
+
+    local capAccum = 0
+    bind(RS.RenderStepped:Connect(function(dt)
+        if not pages.cap.Visible then return end
+        capAccum = capAccum + dt
+        if capAccum < 0.4 then return end
+        capAccum = 0
+        capLabel.Text = (#CAP == 0) and "(暂无发包记录)" or table.concat(CAP, "\n")
+        local h = pages.cap.AbsoluteCanvasSize.Y.Offset
+        if h > 0 then pages.cap.CanvasPosition = Vector2.new(0, h) end
+    end))
+
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,200),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
         Font=Enum.Font.Gotham,TextSize=9,TextColor3=SUB_TEXT_COLOR,
@@ -617,7 +691,7 @@ local function buildUI()
 
     local tabs = {}
     local tabStrokes = {}
-    local labels = {draw="绘制", track="追踪"}
+    local labels = {draw="绘制", track="追踪", cap="抓包"}
     local currentTab = "draw"
     local function selectTab(name)
         currentTab = name
@@ -639,6 +713,13 @@ local function buildUI()
                 local st = tabStrokes[k]
                 if st then tw(st, TweenInfo.new(0.2), {Transparency = 0}) end
             end
+        end
+        if name == "cap" then
+            panel.Size = UDim2.fromOffset(560, 300)
+            contentBox.Size = UDim2.new(0, 330, 1, -40)
+        else
+            panel.Size = UDim2.fromOffset(320, 280)
+            contentBox.Size = UDim2.new(0, 130, 1, -40)
         end
         if not isMin then
             npcBox.Visible = (name == "draw")
@@ -1867,6 +1948,7 @@ local function aimBlocked(sp, goal2)
     return d > 0.5 and d < total - 2
 end
 
+local aimDumped = false
 local function aimPatchShot(bag, patchVel)
     local tgt = FOX.target
     if not (CFG["aim".."Master"] and tgt and tgt.Parent) then return nil end
@@ -1900,7 +1982,16 @@ local function aimPatchShot(bag, patchVel)
     for i = 1, #list do
         local pr = list[i]
         if type(pr) == "table" then
-            local sp, sv = pr.startPos, pr.startVel
+            if not aimDumped then
+                aimDumped = true
+                local ks = {}
+                for k, v in pairs(pr) do ks[#ks + 1] = tostring(k) .. ":" .. typeof(v) end
+                print("[aim] 包元表=" .. tostring(getmetatable(bag) ~= nil)
+                    .. " 弹体元表=" .. tostring(getmetatable(pr) ~= nil)
+                    .. " 字段=" .. table.concat(ks, " "))
+            end
+            local sp = rawget(pr, "startPos") or pr.startPos
+            local sv = rawget(pr, "startVel") or pr.startVel
             if typeof(sp) == "Vector3" and typeof(sv) == "Vector3" then
                 local speed = sv.Magnitude
                 if speed > 1 then
@@ -1931,9 +2022,12 @@ local function aimPatchShot(bag, patchVel)
                             end
                             if patchVel then
                                 if restore then
-                                    restore[#restore + 1] = {pr, pr.startVel}
+                                    restore[#restore + 1] = {pr, sv}
                                 end
-                                pr.startVel = nv
+                                -- rawset 直接落字段，绕开可能存在的 __newindex 监视
+                                if not pcall(rawset, pr, "startVel", nv) then
+                                    pr.startVel = nv
+                                end
                             end
                             dir = dir or nv.Unit
                             count = count + 1
@@ -1964,6 +2058,9 @@ local function aimHook()
         local old
         old = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
+            if method == "FireServer" or method == "InvokeServer" then
+                pcall(capAdd, self, method, ...)
+            end
             if (method == "FireServer" or method == "InvokeServer")
                 and not checkcaller() and CFG["aim".."Master"] then
                 -- 整段包在 pcall 里：改包出错也照常把这一次射击放出去，绝不吞包
@@ -2007,7 +2104,9 @@ local function aimHook()
                     if restore then
                         for ri = 1, #restore do
                             local e = restore[ri]
-                            pcall(function() e[1].startVel = e[2] end)
+                            if not pcall(rawset, e[1], "startVel", e[2]) then
+                                pcall(function() e[1].startVel = e[2] end)
+                            end
                         end
                     end
                     if ret.n > 0 then return table.unpack(ret, 1, ret.n) end
