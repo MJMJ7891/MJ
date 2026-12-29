@@ -514,6 +514,7 @@ local function buildUI()
         {"锁定线", "fox".."Line"},
         {"命中锁定", "aim".."Master"},
         {"原样重发", "aim".."Pass"},
+        {"副本改包", "aim".."Clone"},
     }) do
         makeSwitch(pages.track, ty, pair[1], pair[2]); ty = ty + 28
     end
@@ -1821,10 +1822,10 @@ CFG["aim".."Show"]   = true
 CFG["aimColor"]      = Color3.fromRGB(80, 255, 160)
 CFG["aim".."Lead"]   = 0.85
 CFG["aim".."Drop"]   = true
-CFG["aim".."Soft"]   = 0.35   -- 只把方向往目标掰 35%，1.0=完全对准目标。服务端容差小就保持低值
+CFG["aim".."Soft"]   = 1   -- 只把方向往目标掰 35%，1.0=完全对准目标。服务端容差小就保持低值
 CFG["aim".."MaxDeg"] = 0      -- >0 时偏角超过这个度数就不改（0=不限）
 CFG["aim".."WallCheck"] = true -- 起点到目标之间有墙就不改，免得子弹全打墙
-CFG["aim".."Clone"]  = true     -- 只改复制出来的包，绝不碰游戏自己那张表（它发完可能还要读）
+CFG["aim".."Clone"]  = false     -- 只改复制出来的包，绝不碰游戏自己那张表（它发完可能还要读）
 CFG["aim".."Pass"]   = false    -- 自检：重新组一遍参数但一个值都不改，用来查“是不是这条通路本身有问题”
 CFG["aim".."Mode"]   = "vel"    -- vel=只改 startVel（默认，最不容易被丢）/ dir=只改方向参数 / both=两个一起改
 CFG["aimLog"]        = true     -- 这次先开着：每次开火会打印偏角和距离，你把数字发我
@@ -1893,6 +1894,7 @@ local function aimPatchShot(bag, patchVel)
         clone.projectiles = nl
         list = nl
     end
+    local restore = (not clone) and {} or nil
     local dir, count, skip = nil, 0, nil
     local lastAng, lastDist = -1, -1
     for i = 1, #list do
@@ -1927,7 +1929,12 @@ local function aimPatchShot(bag, patchVel)
                                     ang = math.deg(math.acos(math.clamp(sv.Unit:Dot(nv.Unit), -1, 1)))
                                 end
                             end
-                            if patchVel then pr.startVel = nv end
+                            if patchVel then
+                                if restore then
+                                    restore[#restore + 1] = {pr, pr.startVel}
+                                end
+                                pr.startVel = nv
+                            end
                             dir = dir or nv.Unit
                             count = count + 1
                             lastAng = ang
@@ -1943,7 +1950,7 @@ local function aimPatchShot(bag, patchVel)
             tostring(CFG["aim".."Mode"] or "vel"), tostring(FOX.tname), #list, lastAng, lastDist,
             skip and ("  跳过:" .. skip) or ""))
     end
-    return dir, clone
+    return dir, clone, restore
 end
 
 local aimHooked = false
@@ -1967,16 +1974,17 @@ local function aimHook()
                     for i = 1, src.n do p[i] = src[i] end
                     return old(self, table.unpack(p, 1, src.n))
                 end
-                local okp, packed, patched = pcall(function()
+                local okp, packed, patched, restore = pcall(function()
                     local pack = table.pack(table.unpack(src, 1, src.n))
                     local mode = CFG["aim".."Mode"] or "both"
-                    local got = false
+                    local got, rs = false, nil
                     for i = 1, pack.n do
                         local v = pack[i]
                         if type(v) == "table" and type(v.projectiles) == "table" then
-                            local d, nb = aimPatchShot(v, mode ~= "dir")
+                            local d, nb, rl = aimPatchShot(v, mode ~= "dir")
                             if d then
                                 got = true
+                                rs = rl
                                 if nb then pack[i] = nb end
                                 if mode ~= "vel" then
                                     -- 同一包里那个单位向量方向参数，必须跟新初速一致，否则服务端判不一致直接丢包
@@ -1991,10 +1999,19 @@ local function aimHook()
                             break
                         end
                     end
-                    return pack, got
+                    return pack, got, rs
                 end)
                 if okp and patched then
-                    return old(self, table.unpack(packed, 1, packed.n))
+                    local ret = table.pack(old(self, table.unpack(packed, 1, packed.n)))
+                    -- 借原表用的写法：发完立刻把游戏自己的字段还原，它之后读到的还是原值
+                    if restore then
+                        for ri = 1, #restore do
+                            local e = restore[ri]
+                            pcall(function() e[1].startVel = e[2] end)
+                        end
+                    end
+                    if ret.n > 0 then return table.unpack(ret, 1, ret.n) end
+                    return
                 end
             end
             return old(self, ...)
