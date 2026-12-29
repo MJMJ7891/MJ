@@ -153,38 +153,46 @@ do
     local _gnm = safeGlobal("getnamecallmethod")
     if _hm and _nc and _cc and _gnm then
         local _old
-        _old = _hm(game, "__namecall", _nc(function(self, ...)
-            local method = _gnm()
-            if method == "FireServer" and not _cc() then
-                local okN, selfName = pcall(function() return self.Name end)
-                if okN and selfName == "cm29v" then
-                    pcall(function()
-                        local args = { ... }
-                        local data = args[1]
-                        if type(data) ~= "table" then return end
-                        local turned = data.turned
-                        if typeof(turned) == "Vector3" then
-                            TURN_INFO.pitch = turned.X
-                            TURN_INFO.yaw   = turned.Y % 360
-                            TURN_INFO.roll  = turned.Z
-                            TURN_INFO.valid = true
-                        end
-                        local st = data.modelState
-                        if type(st) == "table" then
-                            TURN_INFO.state.ducked     = st.ducked     == true
-                            TURN_INFO.state.flying     = st.flying     == true
-                            TURN_INFO.state.sprinting  = st.sprinting  == true
-                            TURN_INFO.state.aiming     = st.aiming     == true
-                            TURN_INFO.state.onground   = st.onground   ~= false
-                            TURN_INFO.state.ducking    = tonumber(st.ducking)    or 0
-                            TURN_INFO.state.waterLevel = tonumber(st.waterLevel) or 0
-                            TURN_INFO.state.onLadder   = st.onLadder   == true
-                        end
-                    end)
+        local okHook = pcall(function()
+            _old = _hm(game, "__namecall", _nc(function(self, ...)
+                local method = _gnm()
+                if method == "FireServer" and not _cc() then
+                    local args = { ... }
+                    local okN, selfName = pcall(function() return self.Name end)
+                    if okN and selfName == "cm29v" then
+                        pcall(function()
+                            local data = args[1]
+                            if type(data) ~= "table" then return end
+                            local turned = data.turned
+                            if typeof(turned) == "Vector3" then
+                                TURN_INFO.pitch = turned.X
+                                TURN_INFO.yaw   = turned.Y % 360
+                                TURN_INFO.roll  = turned.Z
+                                TURN_INFO.valid = true
+                            end
+                            local st = data.modelState
+                            if type(st) == "table" then
+                                TURN_INFO.state.ducked     = st.ducked     == true
+                                TURN_INFO.state.flying     = st.flying     == true
+                                TURN_INFO.state.sprinting  = st.sprinting  == true
+                                TURN_INFO.state.aiming     = st.aiming     == true
+                                TURN_INFO.state.onground   = st.onground   ~= false
+                                TURN_INFO.state.ducking    = tonumber(st.ducking)    or 0
+                                TURN_INFO.state.waterLevel = tonumber(st.waterLevel) or 0
+                                TURN_INFO.state.onLadder   = st.onLadder   == true
+                            end
+                        end)
+                    end
                 end
-            end
-            return _old(self, ...)
-        end))
+                if type(_old) == "function" then
+                    return _old(self, ...)
+                end
+                return nil
+            end))
+        end)
+        if not okHook then
+            _old = nil
+        end
     end
 end
 
