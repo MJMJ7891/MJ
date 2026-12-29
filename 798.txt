@@ -12,7 +12,9 @@ local function tw(o, t, props) TweenService:Create(o, t, props):Play() end
 
 local function safeGlobal(name)
     local ok, v = pcall(function() return getgenv()[name] end)
-    if ok then return v end
+    if ok and v ~= nil then return v end
+    local ok2, v2 = pcall(function() return _G[name] end)
+    if ok2 and v2 ~= nil then return v2 end
     return nil
 end
 
@@ -156,13 +158,19 @@ do
         local okHook = pcall(function()
             _old = _hm(game, "__namecall", _nc(function(self, ...)
                 local method = _gnm()
-                if method == "FireServer" and not _cc() then
+                if (method == "FireServer" or method == "InvokeServer") and not _cc() then
                     local args = { ... }
-                    local okN, selfName = pcall(function() return self.Name end)
-                    if okN and selfName == "cm29v" then
-                        pcall(function()
-                            local data = args[1]
-                            if type(data) ~= "table" then return end
+                    pcall(function()
+                        local data = args[1]
+                        local selfName = ""
+                        pcall(function() selfName = self.Name end)
+                        local isTarget = (selfName == "cm29v")
+                        if not isTarget and type(data) == "table" then
+                            if data.turned ~= nil or data.modelState ~= nil or data.eyePos ~= nil then
+                                isTarget = true
+                            end
+                        end
+                        if isTarget and type(data) == "table" then
                             local turned = data.turned
                             if typeof(turned) == "Vector3" then
                                 TURN_INFO.pitch = turned.X
@@ -181,8 +189,8 @@ do
                                 TURN_INFO.state.waterLevel = tonumber(st.waterLevel) or 0
                                 TURN_INFO.state.onLadder   = st.onLadder   == true
                             end
-                        end)
-                    end
+                        end
+                    end)
                 end
                 if type(_old) == "function" then
                     return _old(self, ...)
@@ -190,9 +198,7 @@ do
                 return nil
             end))
         end)
-        if not okHook then
-            _old = nil
-        end
+        if not okHook then _old = nil end
     end
 end
 
@@ -202,21 +208,11 @@ local function getAimMods()
     if st.ducked or st.ducking > 0.5 then
         sm = 0.70; fm = 0.85
     end
-    if st.flying then
-        fm = fm * 1.30
-    end
-    if st.sprinting then
-        pb = 50
-    end
-    if st.aiming then
-        sm = sm * 0.80
-    end
-    if st.onLadder then
-        fm = 0
-    end
-    if st.waterLevel > 0 then
-        fm = fm * 0.90
-    end
+    if st.flying then fm = fm * 1.30 end
+    if st.sprinting then pb = 50 end
+    if st.aiming then sm = sm * 0.80 end
+    if st.onLadder then fm = 0 end
+    if st.waterLevel > 0 then fm = fm * 0.90 end
     return sm, fm, pb
 end
 -- ========================================================
@@ -347,7 +343,7 @@ local function getWeaponName(char)
         return tool.Name
     end
     for _, mn in ipairs({"RightHand", "Right Arm", "LeftHand", "Left Arm"}) do
-        local m = char:FindFirstChild(mn)
+        local m = char:FindFirstChild(mn, true)
         if m and m:IsA("BasePart") then
             for _, c in ipairs(m:GetChildren()) do
                 if c:IsA("Model") and c:FindFirstChild("Handle") then
@@ -359,7 +355,7 @@ local function getWeaponName(char)
         end
     end
     for _, mn in ipairs({"RightHand", "Right Arm", "LeftHand", "Left Arm"}) do
-        local m = char:FindFirstChild(mn)
+        local m = char:FindFirstChild(mn, true)
         if m and m:IsA("BasePart") then
             for _, c in ipairs(m:GetChildren()) do
                 if c:IsA("BasePart") and c.Name and c.Name ~= "" and not isAttachmentName(c.Name) then
@@ -423,22 +419,35 @@ local TurnDirFrame, TurnHud
 
 local function updateTurnIndicator()
     if not TurnDirFrame then return end
-    if not CFG.turnedShow or not TURN_INFO.valid then
+    if not CFG.turnedShow then
         if TurnDirFrame.Visible then TurnDirFrame.Visible = false end
         return
     end
     local myChar = lp.Character
     if not myChar then TurnDirFrame.Visible = false return end
-    local root = myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso")
+    local root = myChar:FindFirstChild("HumanoidRootPart") or myChar:FindFirstChild("Torso") or myChar:FindFirstChild("UpperTorso")
+    if not root then
+        for _, p in ipairs(myChar:GetChildren()) do
+            if p:IsA("BasePart") then root = p; break end
+        end
+    end
     if not root then TurnDirFrame.Visible = false return end
 
-    local yaw   = math.rad(TURN_INFO.yaw)
-    local pitch = math.rad(TURN_INFO.pitch)
-    local dir = Vector3.new(
-        -math.sin(yaw) * math.cos(pitch),
-         math.sin(pitch),
-        -math.cos(yaw) * math.cos(pitch)
-    )
+    local dir
+    if TURN_INFO.valid then
+        local yaw   = math.rad(TURN_INFO.yaw)
+        local pitch = math.rad(TURN_INFO.pitch)
+        dir = Vector3.new(
+            -math.sin(yaw) * math.cos(pitch),
+             math.sin(pitch),
+            -math.cos(yaw) * math.cos(pitch)
+        )
+    elseif cam then
+        dir = cam.CFrame.LookVector
+    else
+        TurnDirFrame.Visible = false; return
+    end
+
     local origin = root.Position
     local endPos = origin + dir * 8
 
@@ -465,7 +474,8 @@ local function updateTurnHud()
         return
     end
     if not TURN_INFO.valid then
-        if TurnHud.Text ~= "cm29v: 未捕获" then TurnHud.Text = "cm29v: 未捕获" end
+        local txt = "cm29v: 未捕获 (回退本地朝向)"
+        if TurnHud.Text ~= txt then TurnHud.Text = txt end
         TurnHud.Visible = true; return
     end
     local st = TURN_INFO.state
@@ -499,9 +509,14 @@ local visCache = setmetatable({}, { __mode = "k" })
 local VIS_TTL = 0.18
 
 local function computeVisible(ch)
-    local head = ch:FindFirstChild("Head")
+    local head = ch:FindFirstChild("Head") or ch:FindFirstChild("head") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso")
+    if not head or not head:IsA("BasePart") then
+        for _, p in ipairs(ch:GetChildren()) do
+            if p:IsA("BasePart") then head = p; break end
+        end
+    end
     if not head then return false end
-    local r = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
+    local r = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso") or head
     local midPos = r and r.Position or head.Position
     local ignore = {}
     if lp.Character then ignore[#ignore + 1] = lp.Character end
@@ -1372,7 +1387,7 @@ local function drawSkeleton(r, sp, color)
             local l = r.lines[i]
             if p1 and p2 and isSafe(p1) and isSafe(p2) then
                 local dist = (p2 - p1).Magnitude
-                if dist > 2 and dist < 1500 then
+                if dist > 1 and dist < 2000 then
                     l.From, l.To = p1, p2
                     l.Color = color
                     l.Thickness = r.thickness
@@ -1391,7 +1406,7 @@ local function drawSkeleton(r, sp, color)
             if p1 and p2 and isSafe(p1) and isSafe(p2) then
                 local dx, dy = p2.X - p1.X, p2.Y - p1.Y
                 local len = math.sqrt(dx*dx + dy*dy)
-                if len > 2 and len < 1500 then
+                if len > 1 and len < 2000 then
                     b.Visible = true
                     b.Position = UDim2.fromOffset(p1.X, p1.Y)
                     b.Size = UDim2.fromOffset(len, 1)
@@ -1462,91 +1477,313 @@ local function newESP()
     }
 end
 
-local function getSkeletonPoints(ch)
+-- ==================== 多层骨骼抓取 ====================
+local function getPartByNames(m, names)
+    for _, n in ipairs(names) do
+        local p = m:FindFirstChild(n, true)
+        if p and p:IsA("BasePart") then return p end
+    end
+    return nil
+end
+
+local function parseStandardPts(m)
     local pts = {}
-    local head = ch:FindFirstChild("Head")
-    if head and head:IsA("BasePart") then pts.Head = head.Position else return pts end
-    local upper = ch:FindFirstChild("UpperTorso")
-    local lower = ch:FindFirstChild("LowerTorso")
-    if upper and lower then
-        local lu = ch:FindFirstChild("LeftUpperArm")
-        local ll = ch:FindFirstChild("LeftLowerArm")
-        local lh = ch:FindFirstChild("LeftHand")
-        local ru = ch:FindFirstChild("RightUpperArm")
-        local rl = ch:FindFirstChild("RightLowerArm")
-        local rh = ch:FindFirstChild("RightHand")
-        local lul = ch:FindFirstChild("LeftUpperLeg")
-        local lll = ch:FindFirstChild("LeftLowerLeg")
-        local lf = ch:FindFirstChild("LeftFoot")
-        local rul = ch:FindFirstChild("RightUpperLeg")
-        local rll = ch:FindFirstChild("RightLowerLeg")
-        local rf = ch:FindFirstChild("RightFoot")
-        pts.neck = upper.Position + Vector3.new(0, upper.Size.Y/2, 0)
-        pts.pelvis = lower.Position - Vector3.new(0, lower.Size.Y/2, 0)
-        pts.lshoulder = lu and lu.Position or pts.neck
-        pts.rshoulder = ru and ru.Position or pts.neck
-        pts.lelbow = ll and ll.Position or pts.lshoulder
-        pts.relbow = rl and rl.Position or pts.rshoulder
-        pts.lhand = lh and lh.Position or pts.lelbow
-        pts.rhand = rh and rh.Position or pts.relbow
-        pts.lhip = lul and lul.Position or pts.pelvis
-        pts.rhip = rul and rul.Position or pts.pelvis
-        pts.lknee = lll and lll.Position or pts.lhip
-        pts.rknee = rll and rll.Position or pts.rhip
-        pts.lfoot = lf and lf.Position or pts.lknee
-        pts.rfoot = rf and rf.Position or pts.rknee
-    else
-        local torso = ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso")
-        if not torso then return pts end
-        local la = ch:FindFirstChild("Left Arm") or ch:FindFirstChild("LeftArm")
-        local ra = ch:FindFirstChild("Right Arm") or ch:FindFirstChild("RightArm")
-        local ll = ch:FindFirstChild("Left Leg") or ch:FindFirstChild("LeftLeg")
-        local rl = ch:FindFirstChild("Right Leg") or ch:FindFirstChild("RightLeg")
-        if not la or not ra or not ll or not rl then return pts end
-        pts.neck = torso.Position + Vector3.new(0, torso.Size.Y/2, 0)
-        pts.pelvis = torso.Position - Vector3.new(0, torso.Size.Y/2, 0)
-        pts.lshoulder = la.Position
-        pts.rshoulder = ra.Position
-        pts.lelbow = pts.lshoulder
-        pts.relbow = pts.rshoulder
-        pts.lhand = la.Position - Vector3.new(0, la.Size.Y/2, 0)
-        pts.rhand = ra.Position - Vector3.new(0, ra.Size.Y/2, 0)
-        pts.lhip = ll.Position
-        pts.rhip = rl.Position
-        pts.lknee = pts.lhip
-        pts.rknee = pts.rhip
-        pts.lfoot = ll.Position - Vector3.new(0, ll.Size.Y/2, 0)
-        pts.rfoot = rl.Position - Vector3.new(0, rl.Size.Y/2, 0)
+    local head = getPartByNames(m, {"Head", "head"})
+    if head then pts.Head = head.Position end
+
+    local upper = getPartByNames(m, {"UpperTorso", "Torso", "Chest", "chest", "Spine"})
+    local lower = getPartByNames(m, {"LowerTorso", "Hips", "Pelvis", "pelvis"})
+    if upper then
+        pts.neck = upper.Position + Vector3.new(0, upper.Size.Y * 0.5, 0)
+    end
+    if lower then
+        pts.pelvis = lower.Position - Vector3.new(0, lower.Size.Y * 0.5, 0)
+    elseif upper then
+        pts.pelvis = upper.Position - Vector3.new(0, upper.Size.Y * 0.6, 0)
+    end
+
+    local lu = getPartByNames(m, {"LeftUpperArm", "Left Arm", "LeftArm", "LeftShoulder"})
+    local ll = getPartByNames(m, {"LeftLowerArm", "Left ForeArm", "LeftForeArm"})
+    local lh = getPartByNames(m, {"LeftHand", "Left Hand"})
+    local ru = getPartByNames(m, {"RightUpperArm", "Right Arm", "RightArm", "RightShoulder"})
+    local rl = getPartByNames(m, {"RightLowerArm", "Right ForeArm", "RightForeArm"})
+    local rh = getPartByNames(m, {"RightHand", "Right Hand"})
+
+    local lul = getPartByNames(m, {"LeftUpperLeg", "Left Leg", "LeftLeg", "LeftThigh"})
+    local lll = getPartByNames(m, {"LeftLowerLeg", "Left Shin", "LeftShin"})
+    local lf = getPartByNames(m, {"LeftFoot", "Left Foot"})
+    local rul = getPartByNames(m, {"RightUpperLeg", "Right Leg", "RightLeg", "RightThigh"})
+    local rll = getPartByNames(m, {"RightLowerLeg", "Right Shin", "RightShin"})
+    local rf = getPartByNames(m, {"RightFoot", "Right Foot"})
+
+    if lu then pts.lshoulder = lu.Position end
+    if ll then pts.lelbow = ll.Position end
+    if lh then pts.lhand = lh.Position end
+    if ru then pts.rshoulder = ru.Position end
+    if rl then pts.relbow = rl.Position end
+    if rh then pts.rhand = rh.Position end
+
+    if lul then pts.lhip = lul.Position end
+    if lll then pts.lknee = lll.Position end
+    if lf then pts.lfoot = lf.Position end
+    if rul then pts.rhip = rul.Position end
+    if rll then pts.rknee = rll.Position end
+    if rf then pts.rfoot = rf.Position end
+
+    return pts
+end
+
+local function parseMotorPts(m)
+    local pts = {}
+    local motorMap = {
+        Neck = "neck", Head = "Head", UpperTorso = "neck", LowerTorso = "pelvis",
+        LeftShoulder = "lshoulder", LeftElbow = "lelbow", LeftWrist = "lhand",
+        RightShoulder = "rshoulder", RightElbow = "relbow", RightWrist = "rhand",
+        LeftHip = "lhip", LeftKnee = "lknee", LeftAnkle = "lfoot",
+        RightHip = "rhip", RightKnee = "rknee", RightAnkle = "rfoot",
+    }
+    for _, d in ipairs(m:GetDescendants()) do
+        if d:IsA("Motor6D") or d:IsA("Bone") or d:IsA("Attachment") then
+            local key = motorMap[d.Name]
+            if not key then
+                local ln = string.lower(d.Name)
+                if ln:find("head") then key = "Head"
+                elseif ln:find("neck") then key = "neck"
+                elseif ln:find("pelvis") or (ln:find("hip") and not ln:find("left") and not ln:find("right")) then key = "pelvis"
+                elseif ln:find("left") and ln:find("shoulder") then key = "lshoulder"
+                elseif ln:find("left") and (ln:find("elbow") or ln:find("lowerarm")) then key = "lelbow"
+                elseif ln:find("left") and (ln:find("hand") or ln:find("wrist")) then key = "lhand"
+                elseif ln:find("right") and ln:find("shoulder") then key = "rshoulder"
+                elseif ln:find("right") and (ln:find("elbow") or ln:find("lowerarm")) then key = "relbow"
+                elseif ln:find("right") and (ln:find("hand") or ln:find("wrist")) then key = "rhand"
+                elseif ln:find("left") and (ln:find("hip") or ln:find("upperleg")) then key = "lhip"
+                elseif ln:find("left") and (ln:find("knee") or ln:find("lowerleg")) then key = "lknee"
+                elseif ln:find("left") and (ln:find("foot") or ln:find("ankle")) then key = "lfoot"
+                elseif ln:find("right") and (ln:find("hip") or ln:find("upperleg")) then key = "rhip"
+                elseif ln:find("right") and (ln:find("knee") or ln:find("lowerleg")) then key = "rknee"
+                elseif ln:find("right") and (ln:find("foot") or ln:find("ankle")) then key = "rfoot"
+                end
+            end
+            if key then
+                local pos
+                if d:IsA("Motor6D") then
+                    local p1, p0 = d.Part1, d.Part0
+                    if p1 and p1:IsA("BasePart") then pos = p1.Position
+                    elseif p0 and p0:IsA("BasePart") then pos = p0.Position end
+                elseif d:IsA("Bone") or d:IsA("Attachment") then
+                    local ok, wp = pcall(function() return d.WorldPosition end)
+                    if ok and typeof(wp) == "Vector3" then pos = wp end
+                end
+                if pos then pts[key] = pos end
+            end
+        end
     end
     return pts
 end
 
-local function getScreenBoundingBox(ch)
-    local head = ch:FindFirstChild("Head")
-    local root = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if not (head and root) then return nil end
-
-    local topPos = head.Position + Vector3.new(0, 0.5, 0)
-    local botPos = root.Position - Vector3.new(0, 2.6, 0)
-
-    local spTop, onTop = cam:WorldToViewportPoint(topPos)
-    local spBot, onBot = cam:WorldToViewportPoint(botPos)
-
-    if onTop and onBot and spTop.Z > 0 and spBot.Z > 0 then
-        local minY = math.min(spTop.Y, spBot.Y)
-        local maxY = math.max(spTop.Y, spBot.Y)
-        local height = maxY - minY
-        local width = height * 0.42
-        local cx = (spTop.X + spBot.X) / 2
-
-        local minX = cx - width / 2
-        local maxX = cx + width / 2
-
-        if math.abs(minX) < 5000 and math.abs(minY) < 5000 then
-            return minX, minY, maxX, maxY
+local function parseGeometryPts(m)
+    local parts = {}
+    for _, c in ipairs(m:GetDescendants()) do
+        if c:IsA("BasePart") and not c:FindFirstAncestorOfClass("Accessory") then
+            table.insert(parts, c)
         end
     end
-    return nil
+    if #parts == 0 then return {} end
+
+    local pivot = m:GetPivot()
+    local inv = pivot:Inverse()
+    local items = {}
+    local total = Vector3.zero
+    for _, p in ipairs(parts) do
+        local lpPos = inv * p.Position
+        total = total + lpPos
+        table.insert(items, { part = p, localPos = lpPos, worldPos = p.Position })
+    end
+    local center = total / #items
+    table.sort(items, function(a, b) return a.localPos.Y > b.localPos.Y end)
+
+    local pts = {}
+    local top = items[1]
+    local bottom = items[#items]
+    pts.Head = top.worldPos
+    pts.pelvis = pivot:PointToWorldSpace(center)
+
+    if #items == 1 then
+        pts.neck = pts.Head - Vector3.new(0, 0.5, 0)
+        pts.lhip = pts.pelvis - Vector3.new(0.4, 0, 0)
+        pts.rhip = pts.pelvis + Vector3.new(0.4, 0, 0)
+        pts.lknee = pts.lhip - Vector3.new(0, 1, 0)
+        pts.rknee = pts.rhip - Vector3.new(0, 1, 0)
+        pts.lfoot = pts.lknee - Vector3.new(0, 1, 0)
+        pts.rfoot = pts.rknee - Vector3.new(0, 1, 0)
+        pts.lshoulder = pts.neck - Vector3.new(0.7, 0, 0)
+        pts.rshoulder = pts.neck + Vector3.new(0.7, 0, 0)
+        pts.lelbow = pts.lshoulder - Vector3.new(0, 0.8, 0)
+        pts.relbow = pts.rshoulder - Vector3.new(0, 0.8, 0)
+        pts.lhand = pts.lelbow - Vector3.new(0, 0.8, 0)
+        pts.rhand = pts.relbow - Vector3.new(0, 0.8, 0)
+        return pts
+    end
+
+    local leftParts, rightParts = {}, {}
+    for _, it in ipairs(items) do
+        local rel = it.localPos - center
+        if rel.X < -0.1 then table.insert(leftParts, it)
+        elseif rel.X > 0.1 then table.insert(rightParts, it) end
+    end
+    table.sort(leftParts, function(a, b) return a.localPos.Y > b.localPos.Y end)
+    table.sort(rightParts, function(a, b) return a.localPos.Y > b.localPos.Y end)
+
+    local function splitUL(list)
+        local up, lo = {}, {}
+        for _, it in ipairs(list) do
+            if it.localPos.Y >= center.Y then table.insert(up, it)
+            else table.insert(lo, it) end
+        end
+        table.sort(up, function(a, b) return a.localPos.Y > b.localPos.Y end)
+        table.sort(lo, function(a, b) return a.localPos.Y > b.localPos.Y end)
+        return up, lo
+    end
+
+    local lu, ll = splitUL(leftParts)
+    local ru, rl = splitUL(rightParts)
+
+    pts.lshoulder = lu[1] and lu[1].worldPos
+    pts.lelbow = (lu[2] and lu[2].worldPos) or pts.lshoulder
+    pts.lhand = (lu[#lu] and lu[#lu].worldPos) or pts.lelbow
+    pts.rshoulder = ru[1] and ru[1].worldPos
+    pts.relbow = (ru[2] and ru[2].worldPos) or pts.rshoulder
+    pts.rhand = (ru[#ru] and ru[#ru].worldPos) or pts.relbow
+
+    pts.lhip = ll[1] and ll[1].worldPos
+    pts.lknee = (ll[2] and ll[2].worldPos) or pts.lhip
+    pts.lfoot = (ll[#ll] and ll[#ll].worldPos) or bottom.worldPos
+    pts.rhip = rl[1] and rl[1].worldPos
+    pts.rknee = (rl[2] and rl[2].worldPos) or pts.rhip
+    pts.rfoot = (rl[#rl] and rl[#rl].worldPos) or bottom.worldPos
+    pts.neck = pts.Head - Vector3.new(0, (pts.Head.Y - pts.pelvis.Y) * 0.25, 0)
+    return pts
+end
+
+local function fillMissingPts(pts, m)
+    if not pts.Head and pts.neck then
+        pts.Head = pts.neck + Vector3.new(0, 0.7, 0)
+    end
+    if not pts.neck and pts.Head then
+        pts.neck = pts.Head - Vector3.new(0, 0.7, 0)
+    end
+    if not pts.pelvis and pts.neck then
+        pts.pelvis = pts.neck - Vector3.new(0, 2.0, 0)
+    end
+    local pivotRight = Vector3.new(1, 0, 0)
+    local pivotFwd = Vector3.new(0, 0, -1)
+    if m then
+        local ok, cf = pcall(function() return m:GetPivot() end)
+        if ok and cf then
+            pivotRight = cf.RightVector
+            pivotFwd = cf.LookVector
+        end
+    end
+    local scale = 1
+    if pts.Head and pts.pelvis then
+        local h = (pts.Head - pts.pelvis).Magnitude
+        if h > 0.5 then scale = math.clamp(h / 2.7, 0.5, 2.0) end
+    end
+    if pts.neck then
+        if not pts.lshoulder then pts.lshoulder = pts.neck - pivotRight * (0.85 * scale) end
+        if not pts.rshoulder then pts.rshoulder = pts.neck + pivotRight * (0.85 * scale) end
+    end
+    if pts.lshoulder then
+        if not pts.lelbow then pts.lelbow = pts.lshoulder - Vector3.new(0, 1.0 * scale, 0) end
+        if not pts.lhand then pts.lhand = pts.lelbow - Vector3.new(0, 1.0 * scale, 0) + pivotFwd * (0.2 * scale) end
+    end
+    if pts.rshoulder then
+        if not pts.relbow then pts.relbow = pts.rshoulder - Vector3.new(0, 1.0 * scale, 0) end
+        if not pts.rhand then pts.rhand = pts.relbow - Vector3.new(0, 1.0 * scale, 0) + pivotFwd * (0.2 * scale) end
+    end
+    if pts.pelvis then
+        if not pts.lhip then pts.lhip = pts.pelvis - pivotRight * (0.45 * scale) end
+        if not pts.rhip then pts.rhip = pts.pelvis + pivotRight * (0.45 * scale) end
+    end
+    if pts.lhip then
+        if not pts.lknee then pts.lknee = pts.lhip - Vector3.new(0, 1.15 * scale, 0) end
+        if not pts.lfoot then pts.lfoot = pts.lknee - Vector3.new(0, 1.15 * scale, 0) end
+    end
+    if pts.rhip then
+        if not pts.rknee then pts.rknee = pts.rhip - Vector3.new(0, 1.15 * scale, 0) end
+        if not pts.rfoot then pts.rfoot = pts.rknee - Vector3.new(0, 1.15 * scale, 0) end
+    end
+    return pts
+end
+
+local function getSkeletonPoints(ch)
+    local pts = parseStandardPts(ch)
+    local mp = parseMotorPts(ch)
+    for k, v in pairs(mp) do
+        if pts[k] == nil then pts[k] = v end
+    end
+    local cnt = 0
+    for _ in pairs(pts) do cnt = cnt + 1 end
+    if cnt < 4 then
+        local gp = parseGeometryPts(ch)
+        for k, v in pairs(gp) do
+            if pts[k] == nil then pts[k] = v end
+        end
+    end
+    pts = fillMissingPts(pts, ch)
+    return pts
+end
+
+-- ==================== 屏幕包围盒（带兜底） ====================
+local function getScreenBoundingBoxFromModel(ch, pts)
+    local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
+    local hasPt = false
+
+    if pts then
+        for _, v in pairs(pts) do
+            if typeof(v) == "Vector3" then
+                local sp, on = cam:WorldToViewportPoint(v)
+                if on and sp.Z > 0.05 then
+                    hasPt = true
+                    if sp.X < minX then minX = sp.X end
+                    if sp.X > maxX then maxX = sp.X end
+                    if sp.Y < minY then minY = sp.Y end
+                    if sp.Y > maxY then maxY = sp.Y end
+                end
+            end
+        end
+    end
+
+    if not hasPt then
+        for _, d in ipairs(ch:GetDescendants()) do
+            if d:IsA("BasePart") then
+                local sp, on = cam:WorldToViewportPoint(d.Position)
+                if on and sp.Z > 0.05 then
+                    hasPt = true
+                    local r = math.clamp(d.Size.Magnitude * 10, 3, 40)
+                    if sp.X - r < minX then minX = sp.X - r end
+                    if sp.X + r > maxX then maxX = sp.X + r end
+                    if sp.Y - r < minY then minY = sp.Y - r end
+                    if sp.Y + r > maxY then maxY = sp.Y + r end
+                end
+            end
+        end
+    end
+
+    if not hasPt then return nil end
+    if math.abs(minX) > 6000 or math.abs(minY) > 6000 then return nil end
+
+    local w = maxX - minX
+    local h = maxY - minY
+    if w < 6 then
+        local cx = (minX + maxX) * 0.5
+        minX, maxX = cx - 3, cx + 3
+    end
+    if h < 8 then
+        local cy = (minY + maxY) * 0.5
+        minY, maxY = cy - 4, cy + 4
+    end
+    return minX, minY, maxX, maxY
 end
 
 local npcLabel = setmetatable({}, { __mode = "k" })
@@ -1565,10 +1802,10 @@ local function pickTarget()
     local ctr = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
     local function test(ch)
         if not ch or not ch.Parent then return end
-        local head = ch:FindFirstChild("Head")
+        local head = getPartByNames(ch, {"Head", "head", "UpperTorso", "Torso"})
         if not head then return end
         local hum = ch:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return end
+        if hum and hum.Health <= 0 then return end
         if (head.Position - cpos).Magnitude > AIM_MAX_DIST then return end
         local s, on = cam:WorldToViewportPoint(head.Position)
         if not (on and s.Z > 0) then return end
@@ -1609,7 +1846,7 @@ end
 local function pickSilentTarget()
     local lpChar = lp.Character
     if not lpChar then return nil end
-    local root = lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Torso")
+    local root = lpChar:FindFirstChild("HumanoidRootPart") or lpChar:FindFirstChild("Torso") or lpChar:FindFirstChild("UpperTorso")
     if not root then return nil end
     local vp = cam.ViewportSize
     local cx, cy = vp.X * 0.5, vp.Y * 0.5
@@ -1623,11 +1860,11 @@ local function pickSilentTarget()
     local function consider(ch)
         if not ch then return end
         local hum = ch:FindFirstChildOfClass("Humanoid")
-        if not hum or hum.Health <= 0 then return end
+        if hum and hum.Health <= 0 then return end
         local part
-        if CFG["saHead"] then part = ch:FindFirstChild("Head") end
+        if CFG["saHead"] then part = getPartByNames(ch, {"Head", "head"}) end
         if not part then
-            part = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso") or ch:FindFirstChild("Head")
+            part = getPartByNames(ch, {"HumanoidRootPart", "Torso", "UpperTorso", "Head"})
         end
         if not part then return end
         if (root.Position - part.Position).Magnitude > SA_MAX_DIST then return end
@@ -1723,7 +1960,6 @@ installSAHooks = function()
                         args[2] = saDir(o, part.Position) * dir.Magnitude
                         return oldNamecall(self, unpackFn(args))
                     end
-                elseif false then
                 else
                     local ray = args[1]
                     if typeof(ray) == "Ray" then
@@ -1737,7 +1973,9 @@ installSAHooks = function()
             if not ok then saPanic() end
             return oldNamecall(...)
         end))
-        unhooks[#unhooks + 1] = function() oldNamecall:UnHook() end
+        if oldNamecall then
+            unhooks[#unhooks + 1] = function() oldNamecall:UnHook() end
+        end
     end)
 
     if not UIS.TouchEnabled then
@@ -1759,7 +1997,9 @@ installSAHooks = function()
                 end
                 return oldIndex(self, key)
             end, function(self, key) return oldIndex(self, key) end))
-            unhooks[#unhooks + 1] = function() oldIndex:UnHook() end
+            if oldIndex then
+                unhooks[#unhooks + 1] = function() oldIndex:UnHook() end
+            end
         end)
     end
 
@@ -1777,7 +2017,9 @@ installSAHooks = function()
                 end
                 return oldNew(origin, saDir(origin, part.Position) * direction.Magnitude)
             end, function(origin, direction) return oldNew(origin, direction) end))
-            unhooks[#unhooks + 1] = function() oldNew:UnHook() end
+            if oldNew then
+                unhooks[#unhooks + 1] = function() oldNew:UnHook() end
+            end
         end)
     end
 
@@ -1811,9 +2053,14 @@ local function refreshNPC()
     local n = 0
     for _, desc in ipairs(workspace:GetDescendants()) do
         if desc:IsA("Model") then
-            local hum = desc:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
-                if not P:GetPlayerFromCharacter(desc) then
+            local isPlayerModel = P:GetPlayerFromCharacter(desc) ~= nil or desc == lp.Character
+            if not isPlayerModel then
+                local hum = desc:FindFirstChildOfClass("Humanoid")
+                local hasHead = getPartByNames(desc, {"Head", "head"}) ~= nil
+                local hasMotor = desc:FindFirstChildWhichIsA("Motor6D", true) ~= nil
+                if (hum and (hum.Health <= 0)) then
+                    -- dead skip
+                elseif (hum and hasHead) or (hum and hasMotor) then
                     n = n + 1
                     if n > NPC_LIMIT then break end
                     tmp[n] = desc
@@ -1978,7 +2225,9 @@ local function buildList()
             it.ch, it.label, it.isNPC, it.isBoss = ch, pl.Name, false, false
         end
     end
-    if CFG["npc".."Master"] and (CFG["npc".."ESP"] or CFG["npc".."Boss"]) then
+    local npcDrawAny = CFG["npc".."ESP"] or CFG["npc".."Box"] or CFG["npc".."Skeleton"]
+        or CFG["npc".."Name"] or CFG["npc".."Health"] or CFG["npc".."Weapon"] or CFG["npc".."Boss"]
+    if CFG["npc".."Master"] and npcDrawAny then
         for i = 1, #NPCs do
             local m = NPCs[i]
             if m.Parent then
@@ -2005,10 +2254,11 @@ end
 
 local function updateUnit(it, camPos)
     local ch = it.ch
+    if not ch or not ch.Parent then return end
     local e = ESP[ch]
     if not e then
         local hasPart = false
-        for _, part in ipairs(ch:GetChildren()) do
+        for _, part in ipairs(ch:GetDescendants()) do
             if part:IsA("BasePart") then hasPart = true; break end
         end
         if not hasPart then return end
@@ -2016,6 +2266,7 @@ local function updateUnit(it, camPos)
         ESP[ch] = e
     end
     e.stamp = espStamp
+
     local hum = e.hum
     if hum and hum.Parent ~= ch then hum = nil; e.hum = nil end
     if not hum then
@@ -2023,10 +2274,15 @@ local function updateUnit(it, camPos)
         e.hum = hum
     end
     if hum and hum.Health <= 0 then unitOff(e); return end
+
     local isNPC, isBoss = it.isNPC, it.isBoss
     local drawOn, boxOn, nameOn, hpOn, wpnOn, skelOn
     if isNPC then
-        drawOn = CFG["npc".."Master"] and (CFG["npc".."ESP"] or (isBoss and CFG["npc".."Boss"]))
+        drawOn = CFG["npc".."Master"] and (
+            CFG["npc".."ESP"] or CFG["npc".."Box"] or CFG["npc".."Skeleton"]
+            or CFG["npc".."Name"] or CFG["npc".."Health"] or CFG["npc".."Weapon"]
+            or (isBoss and CFG["npc".."Boss"])
+        )
         if CFG["npc".."BossOnly"] and not isBoss then drawOn = false end
         boxOn  = CFG["npc".."Box"]
         nameOn = CFG["npc".."Name"]
@@ -2040,23 +2296,22 @@ local function updateUnit(it, camPos)
         skelOn = CFG.skeleton
     end
     if not drawOn then unitOff(e); return end
-    local r = ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso")
-    if not r then
-        for _, part in ipairs(ch:GetChildren()) do
-            if part:IsA("BasePart") then r = part; break end
-        end
-    end
-    if not r then unitOff(e); return end
-    local refPos = r.Position
-    if (refPos - camPos).Magnitude > ESP_MAX_DIST then unitOff(e); return end
-    local minX, minY, maxX, maxY = getScreenBoundingBox(ch)
+
+    local pts = getSkeletonPoints(ch)
+    local minX, minY, maxX, maxY = getScreenBoundingBoxFromModel(ch, pts)
     if not minX then unitOff(e); return end
+
+    local refPos = pts.pelvis or pts.neck or (ch:GetPivot().Position)
+    local dist = (refPos - camPos).Magnitude
+    if dist > ESP_MAX_DIST then unitOff(e); return end
+
     if not e.holder.Visible then e.holder.Visible = true end
     local width = maxX - minX
     local height = maxY - minY
     local cx = minX + width / 2
     local drawY = minY
     local drawX = minX
+
     local vis = isVisible(ch)
     e.occ = (not vis)
     local skelColor = vis and CFG["vis".."Color"] or CFG["skelOccludedColor"]
@@ -2072,29 +2327,27 @@ local function updateUnit(it, camPos)
     if e._bv ~= boxOn then e.box.Visible = boxOn; e._bv = boxOn end
     e.box.Size = UDim2.fromOffset(width, height)
     e.box.Position = UDim2.fromOffset(drawX, drawY)
+
     if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
     if nameOn then
-        local dist = math.floor((r.Position - camPos).Magnitude)
-        if e._lastDist ~= dist or e._lastBoss ~= isBoss then
-            e._lastDist, e._lastBoss = dist, isBoss
-            local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
+        local dInt = math.floor(dist)
+        if e._lastDist ~= dInt or e._lastBoss ~= isBoss then
+            e._lastDist, e._lastBoss = dInt, isBoss
+            local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dInt .. "m]") or "")
             e.name.Text = txt
         end
         local ncol = isBoss and BOSS_NAME_COLOR or WHITE
         if e._ncol ~= ncol then e.name.TextColor3 = ncol; e._ncol = ncol end
-
-        local headPart = ch:FindFirstChild("Head")
         local nameX = cx
-        if headPart then
-            local hp, hon = cam:WorldToViewportPoint(headPart.Position)
+        if pts.Head then
+            local hp, hon = cam:WorldToViewportPoint(pts.Head)
             if hon and hp.Z > 0 then nameX = hp.X end
         end
-
-        local tsz = math.clamp(math.floor(height * 0.14), 6, 8)
+        local tsz = math.clamp(math.floor(height * 0.14), 6, 10)
         if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
-
         e.name.Position = UDim2.fromOffset(nameX, drawY - 1)
     end
+
     if hpOn and hum then
         local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
         if not e.hpBg.Visible then e.hpBg.Visible, e.hpFg.Visible = true, true end
@@ -2111,6 +2364,7 @@ local function updateUnit(it, camPos)
         e.hpBg.Visible, e.hpFg.Visible = false, false
         e._hp = nil
     end
+
     if wpnOn then
         if not e.weaponLbl.Visible then e.weaponLbl.Visible = true end
         local raw = getWeaponNameCached(ch)
@@ -2123,23 +2377,19 @@ local function updateUnit(it, camPos)
         e.weaponLbl.Visible = false
         e._wep = nil
     end
+
     if skelOn then
-        local ok, pts = pcall(getSkeletonPoints, ch)
-        if ok and pts and (pts.Head or pts.neck) then
-            local sp = e.sp
-            if not sp then sp = {}; e.sp = sp end
-            table.clear(sp)
-            for k, v in pairs(pts) do
-                local p, on = cam:WorldToViewportPoint(v)
-                if on and p.Z > 0 and math.abs(p.X) < 5000 and math.abs(p.Y) < 5000 then
-                    sp[k] = Vector2.new(p.X, p.Y)
-                end
+        local sp = e.sp
+        if not sp then sp = {}; e.sp = sp end
+        table.clear(sp)
+        for k, v in pairs(pts) do
+            local p, on = cam:WorldToViewportPoint(v)
+            if on and p.Z > 0 and math.abs(p.X) < 5000 and math.abs(p.Y) < 5000 then
+                sp[k] = Vector2.new(p.X, p.Y)
             end
-            drawSkeleton(e.bones, sp, skelColor)
-            e._skeld = true
-        else
-            if e._skeld then hideSkeleton(e.bones); e._skeld = false end
         end
+        drawSkeleton(e.bones, sp, skelColor)
+        e._skeld = true
     else
         if e._skeld then hideSkeleton(e.bones); e._skeld = false end
     end
@@ -2159,12 +2409,14 @@ bind(RS.RenderStepped:Connect(function(dt)
     if not cam then return end
     local vp = cam.ViewportSize
     local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+
     if scopeActive then
         local wantFov = CFG["scope".."Fov"]
         if math.abs(cam.FieldOfView - wantFov) > 0.5 then cam.FieldOfView = wantFov end
     else
         if math.abs(cam.FieldOfView - baseFOV) > 0.5 then baseFOV = cam.FieldOfView end
     end
+
     local wantAim = isAiming or (scopeActive and CFG["scope".."AutoAim"])
     if CFG["aim".."Assist"] and wantAim and not aimBall.moved and AIM then
         local effSmooth = CFG.smooth
@@ -2190,9 +2442,11 @@ bind(RS.RenderStepped:Connect(function(dt)
         recoilAcc = recoilAcc * 0.86
         if recoilAcc < 0.0004 then recoilAcc = 0 end
     end
+
     heavyAccum = heavyAccum + dt
     if heavyAccum < heavyDt then return end
     heavyAccum = 0
+
     for char, espObj in pairs(ESP) do
         if not char.Parent then
             espObj.holder.Visible = false
@@ -2200,16 +2454,20 @@ bind(RS.RenderStepped:Connect(function(dt)
             ESP[char] = nil
         end
     end
-    if CFG["npc".."Master"] and (CFG["npc".."Aim"] or CFG["npc".."ESP"] or CFG["npc".."Boss"]) then
+
+    if CFG["npc".."Master"] then
         refreshNPC()
     elseif #NPCs > 0 then
         NPCs = {}
     end
+
     updateTurnIndicator()
     updateTurnHud()
     drawItemESP()
+
     local needTarget = (CFG["aim".."Assist"] and wantAim) or CFG["show".."Fov"]
     AIM = needTarget and pickTarget() or nil
+
     if CFG["saOn"] and not SA_READY and not saUnhook then
         if SA_HOOK_CAPABLE then
             installSAHooks()
@@ -2220,6 +2478,7 @@ bind(RS.RenderStepped:Connect(function(dt)
         uninstallSAHooks()
     end
     currentSAPart = CFG["saOn"] and pickSilentTarget() or nil
+
     local ballShow = CFG["show".."Ball"] and not CFG["hide".."BallUI"]
     for i = 1, #balls do
         local b = balls[i]
@@ -2232,6 +2491,7 @@ bind(RS.RenderStepped:Connect(function(dt)
             if b.stroke.Transparency ~= stTr then b.stroke.Transparency = stTr end
         end
     end
+
     if FovCircle then
         local fv = CFG["show".."Fov"]
         if FovCircle.Visible ~= fv then FovCircle.Visible = fv end
@@ -2273,6 +2533,7 @@ bind(RS.RenderStepped:Connect(function(dt)
             TracerLine.Visible = false
         end
     end
+
     buildList()
     local camPos = cam.CFrame.Position
     espStamp = espStamp + 1
