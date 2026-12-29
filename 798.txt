@@ -564,6 +564,7 @@ local function buildUI()
         {"FOX 圈", "fox".."Master"},
         {"锁定线", "fox".."Line"},
         {"命中锁定", "aim".."Master"},
+        {"假视角", "aim".."Fake"},
         {"相机吸附", "aim".."Cam"},
         {"改包重定向", "aim".."Packet"},
         {"副本改包", "aim".."Clone"},
@@ -1907,8 +1908,9 @@ CFG["aim".."Drop"]   = true
 CFG["aim".."Soft"]   = 1   -- 只把方向往目标掰 35%，1.0=完全对准目标。服务端容差小就保持低值
 CFG["aim".."MaxDeg"] = 0      -- >0 时偏角超过这个度数就不改（0=不限）
 CFG["aim".."WallCheck"] = true -- 起点到目标之间有墙就不改，免得子弹全打墙
-CFG["aim".."Cam"]    = true     -- 相机吸附：把镜头转到目标身上，让游戏自己算出这一枪（不改包，别人看得见）
+CFG["aim".."Cam"]    = false     -- 相机吸附：把镜头转到目标身上，让游戏自己算出这一枪（不改包，别人看得见）
 CFG["aim".."Packet"] = false    -- 旧的改包重定向，实测服务端判、别人看不见，默认关掉
+CFG["aim".."Fake"]   = true     -- 伪造上报视角（静默自瞄的正路）
 CFG["aim".."Clone"]  = false     -- 只改复制出来的包，绝不碰游戏自己那张表（它发完可能还要读）
 CFG["aim".."Pass"]   = false    -- 自检：重新组一遍参数但一个值都不改，用来查“是不是这条通路本身有问题”
 CFG["aim".."Mode"]   = "vel"    -- vel=只改 startVel（默认，最不容易被丢）/ dir=只改方向参数 / both=两个一起改
@@ -2025,7 +2027,7 @@ local function aimPatchShot(bag, patchVel)
                             end
                             if patchVel then
                                 if restore then
-                                    restore[#restore + 1] = {pr, sv}
+                                    restore[#restore + 1] = {pr, "startVel", sv}
                                 end
                                 -- rawset 直接落字段，绕开可能存在的 __newindex 监视
                                 if not pcall(rawset, pr, "startVel", nv) then
@@ -2081,6 +2083,83 @@ if RunService.BindToRenderStep then
     end)
 end
 
+--==================================================================
+-- 视角伪造：服务端拿状态包里上报的 turned（视角）去对射击方向。
+-- 这里用实际发出去的 (turned, 相机朝向) 样本拟合出两者的对应关系，
+-- 再把 turned 改写成“指向目标”的值，射击包也改成同一个方向——
+-- 两边自洽，本地镜头不动，别人照样看得见你开枪。
+--==================================================================
+local VIEW = { s = {}, fx = nil, fy = nil, logged = false }
+
+local function dirAngles(d)
+    return math.deg(math.atan2(-d.X, -d.Z)), math.deg(math.asin(math.clamp(d.Y, -1, 1)))
+end
+
+local function linFit(xs, vs)
+    local n = #xs
+    if n < 4 then return nil end
+    local Sx, Sv, Svv, Sxv = 0, 0, 0, 0
+    for i = 1, n do
+        local x, v = xs[i], vs[i]
+        Sx = Sx + x; Sv = Sv + v; Svv = Svv + v * v; Sxv = Sxv + v * x
+    end
+    local den = n * Svv - Sv * Sv
+    if math.abs(den) < 1e-9 then return nil end
+    local a = (n * Sxv - Sv * Sx) / den
+    local b = (Sx - a * Sv) / n
+    local res = 0
+    for i = 1, n do
+        local e = xs[i] - (a * vs[i] + b)
+        res = res + e * e
+    end
+    return a, b, res / n
+end
+
+local function viewFit()
+    if #VIEW.s < 4 then return end
+    local xs, ys, yw, pt = {}, {}, {}, {}
+    for i, o in ipairs(VIEW.s) do
+        xs[i], ys[i], yw[i], pt[i] = o.t.X, o.t.Y, o.y, o.p
+    end
+    local function pick(comp)
+        local a1, b1, r1 = linFit(comp, yw)
+        local a2, b2, r2 = linFit(comp, pt)
+        if a1 and a2 then
+            if r1 <= r2 then return {a = a1, b = b1, src = "yaw"} end
+            return {a = a2, b = b2, src = "pitch"}
+        elseif a1 then
+            return {a = a1, b = b1, src = "yaw"}
+        elseif a2 then
+            return {a = a2, b = b2, src = "pitch"}
+        end
+        return nil
+    end
+    VIEW.fx = pick(xs)
+    VIEW.fy = pick(ys)
+    if VIEW.fx and VIEW.fy and not VIEW.logged then
+        VIEW.logged = true
+        print(string.format("[view] 视角映射就绪 X:%.4f*%s%+.2f  Y:%.4f*%s%+.2f",
+            VIEW.fx.a, VIEW.fx.src, VIEW.fx.b, VIEW.fy.a, VIEW.fy.src, VIEW.fy.b))
+    end
+end
+
+local function viewPush(t, look)
+    if typeof(t) ~= "Vector3" or typeof(look) ~= "Vector3" then return end
+    local y, pi = dirAngles(look)
+    VIEW.s[#VIEW.s + 1] = {t = t, y = y, p = pi}
+    if #VIEW.s > 60 then table.remove(VIEW.s, 1) end
+    viewFit()
+end
+
+local function viewMake(t, dir)
+    local fx, fy = VIEW.fx, VIEW.fy
+    if not (fx and fy) then return nil end
+    local yaw, pitch = dirAngles(dir)
+    local vx = (fx.src == "yaw") and yaw or pitch
+    local vy = (fy.src == "yaw") and yaw or pitch
+    return Vector3.new(fx.a * vx + fx.b, fy.a * vy + fy.b, t.Z)
+end
+
 local aimHooked = false
 local function aimHook()
     if aimHooked then return end
@@ -2095,51 +2174,95 @@ local function aimHook()
             if method == "FireServer" or method == "InvokeServer" then
                 pcall(capAdd, self, method, ...)
             end
-            if (method == "FireServer" or method == "InvokeServer")
-                and not checkcaller() and CFG["aim".."Packet"] then
-                -- 整段包在 pcall 里：改包出错也照常把这一次射击放出去，绝不吞包
+            if (method == "FireServer" or method == "InvokeServer") and not checkcaller()
+                and (CFG["aim".."Packet"] or CFG["aim".."Fake"]) then
                 local src = table.pack(...)
-                if CFG["aim".."Pass"] then
-                    -- 自检：参数重新组一遍但什么都不改，看这条路本身会不会导致别人看不见
-                    local p = {}
-                    for i = 1, src.n do p[i] = src[i] end
-                    return old(self, table.unpack(p, 1, src.n))
-                end
                 local okp, packed, patched, restore = pcall(function()
                     local pack = table.pack(table.unpack(src, 1, src.n))
-                    local mode = CFG["aim".."Mode"] or "both"
-                    local got, rs = false, nil
+                    local restore = {}
+                    local tgt = FOX.target
+                    local canFake = CFG["aim".."Master"] and CFG["aim".."Fake"]
+                        and VIEW.fx and VIEW.fy and tgt and tgt.Parent
+                    local goal = canFake and aimPointOf(tgt) or nil
+
+                    local eye = nil
                     for i = 1, pack.n do
                         local v = pack[i]
-                        if type(v) == "table" and type(v.projectiles) == "table" then
-                            local d, nb, rl = aimPatchShot(v, mode ~= "dir")
-                            if d then
-                                got = true
-                                rs = rl
-                                if nb then pack[i] = nb end
-                                if mode ~= "vel" then
-                                    -- 同一包里那个单位向量方向参数，必须跟新初速一致，否则服务端判不一致直接丢包
-                                    for j = 1, pack.n do
-                                        local a = pack[j]
-                                        if typeof(a) == "Vector3" and math.abs(a.Magnitude - 1) < 0.2 then
-                                            pack[j] = d
+                        if type(v) == "table" then
+                            local ep = rawget(v, "eyePos")
+                            if typeof(ep) == "Vector3" then eye = ep break end
+                        end
+                    end
+                    if not eye then
+                        -- 射击包里没有 eyePos，用弹体起点当枪口
+                        for i = 1, pack.n do
+                            local v = pack[i]
+                            if type(v) == "table" then
+                                local prs = rawget(v, "projectiles")
+                                if type(prs) == "table" and type(prs[1]) == "table" then
+                                    local sp = rawget(prs[1], "startPos")
+                                    if typeof(sp) == "Vector3" then eye = sp break end
+                                end
+                            end
+                        end
+                    end
+                    local tdir = nil
+                    if goal and eye and (goal - eye).Magnitude > 1 then
+                        tdir = (goal - eye).Unit
+                    end
+
+                    local got = false
+                    for i = 1, pack.n do
+                        local v = pack[i]
+                        if type(v) == "table" then
+                            local tv = rawget(v, "turned")
+                            if typeof(tv) == "Vector3" then
+                                if tdir then
+                                    local nt = viewMake(tv, tdir)
+                                    if nt then
+                                        restore[#restore + 1] = {v, "turned", tv}
+                                        if not pcall(rawset, v, "turned", nt) then v.turned = nt end
+                                    end
+                                else
+                                    local c = workspace.CurrentCamera
+                                    if c then viewPush(tv, c.CFrame.LookVector) end
+                                end
+                            end
+                            local doShot = CFG["aim".."Packet"]
+                                or (CFG["aim".."Fake"] and CFG["aim".."Master"] and tdir ~= nil)
+                            if doShot and type(rawget(v, "projectiles")) == "table" then
+                                local mode = (CFG["aim".."Fake"] and not CFG["aim".."Packet"]) and "both"
+                                    or (CFG["aim".."Mode"] or "vel")
+                                local d, nb, rl = aimPatchShot(v, mode ~= "dir")
+                                if d then
+                                    got = true
+                                    if nb then pack[i] = nb end
+                                    if rl then
+                                        for ri = 1, #rl do
+                                            restore[#restore + 1] = {rl[ri][1], "startVel", rl[ri][2]}
+                                        end
+                                    end
+                                    if mode ~= "vel" then
+                                        for j = 1, pack.n do
+                                            local a = pack[j]
+                                            if typeof(a) == "Vector3" and math.abs(a.Magnitude - 1) < 0.2 then
+                                                pack[j] = d
+                                            end
                                         end
                                     end
                                 end
                             end
-                            break
                         end
                     end
-                    return pack, got, rs
+                    return pack, (got or #restore > 0), restore
                 end)
                 if okp and patched then
                     local ret = table.pack(old(self, table.unpack(packed, 1, packed.n)))
-                    -- 借原表用的写法：发完立刻把游戏自己的字段还原，它之后读到的还是原值
                     if restore then
                         for ri = 1, #restore do
                             local e = restore[ri]
-                            if not pcall(rawset, e[1], "startVel", e[2]) then
-                                pcall(function() e[1].startVel = e[2] end)
+                            if not pcall(rawset, e[1], e[2], e[3]) then
+                                pcall(function() e[1][e[2]] = e[3] end)
                             end
                         end
                     end
