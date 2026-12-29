@@ -1944,7 +1944,7 @@ local aimRayP = RaycastParams.new()
 aimRayP.FilterType = Enum.RaycastFilterType.Exclude
 
 local function aimBlocked(sp, goal2)
-    local ch = Players.LocalPlayer and Players.LocalPlayer.Character
+    local ch = lp and lp.Character
     aimRayP.FilterDescendantsInstances = ch and {ch} or {}
     local okr, hit = pcall(function() return workspace:Raycast(sp, goal2 - sp, aimRayP) end)
     if not okr or not hit then return false end
@@ -2075,12 +2075,15 @@ local function camAimStep()
     c.CFrame = CFrame.lookAt(pos, goal)
 end
 
-if RunService.BindToRenderStep then
-    pcall(function()
-        RunService:BindToRenderStep("foxcam", Enum.RenderPriority.Camera.Value + 1, function()
+do
+    local okb = pcall(function()
+        RS:BindToRenderStep("foxcam", Enum.RenderPriority.Camera.Value + 1, function()
             pcall(camAimStep)
         end)
     end)
+    if not okb then
+        bind(RS.RenderStepped:Connect(function() pcall(camAimStep) end))
+    end
 end
 
 --==================================================================
