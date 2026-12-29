@@ -7,6 +7,17 @@ local lp  = P.LocalPlayer
 local cam = workspace.CurrentCamera
 local TweenService = game:GetService("TweenService")
 
+-- 统一投影：GUI 用的是 IgnoreGuiInset=true 的屏幕坐标，Drawing 也是屏幕坐标，
+-- 所以一律走 WorldToScreenPoint，避免 WorldToViewportPoint 少掉顶部 inset 造成的整体偏移。
+local OFF_X, OFF_Y = 0, 0
+local function toScreen(world)
+    local s, on = cam:WorldToScreenPoint(world)
+    if on and s.Z > 0 then
+        return Vector2.new(s.X + OFF_X, s.Y + OFF_Y)
+    end
+    return nil
+end
+
 local function tw(o, t, props) TweenService:Create(o, t, props):Play() end
 
 local function guiParent()
@@ -52,6 +63,9 @@ CFG["fox".."Circle"]     = true
 CFG["fox".."Line"]       = true
 CFG["foxRadius"]         = 220
 CFG["foxColor"]          = Color3.fromRGB(255, 70, 70)
+CFG["offX"]              = 0
+CFG["offY"]              = 0
+OFF_X, OFF_Y = CFG["offX"], CFG["offY"]
 local BT_DIAG = nil
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
@@ -728,9 +742,8 @@ local function drawSkeleton(r, rig, color)
         if bn.a.Parent and bn.b.Parent then
             local wa = bn.a.CFrame:PointToWorldSpace(bn.al)
             local wb = bn.b.CFrame:PointToWorldSpace(bn.bl)
-            local sa, oa = cam:WorldToViewportPoint(wa)
-            local sb, ob = cam:WorldToViewportPoint(wb)
-            if oa and ob and sa.Z > 0 and sb.Z > 0 then
+            local sa, sb = toScreen(wa), toScreen(wb)
+            if sa and sb then
                 local x1, y1, x2, y2 = sa.X, sa.Y, sb.X, sb.Y
                 if x1 > -sw * 2 and x1 < sw * 3 and y1 > -sh * 2 and y1 < sh * 3
                     and x2 > -sw * 2 and x2 < sw * 3 and y2 > -sh * 2 and y2 < sh * 3 then
@@ -847,8 +860,8 @@ local function getScreenBoundingBox(ch, rig)
     for j = 1, 8 do
         local c = CORNER[j]
         local w = Vector3.new(c.X > 0 and x1 or x0, c.Y > 0 and y1 or y0, c.Z > 0 and z1 or z0)
-        local s, vis = cam:WorldToViewportPoint(w)
-        if vis and s.Z > 0 then
+        local s = toScreen(w)
+        if s then
             on = on + 1
             if s.X < mnX then mnX = s.X end
             if s.X > mxX then mxX = s.X end
@@ -863,9 +876,9 @@ local function getScreenBoundingBox(ch, rig)
     end
 
     -- 贴脸/出屏兜底：只投影包围盒的顶和底
-    local sT, oT = cam:WorldToViewportPoint(Vector3.new(cx, y1, cz))
-    local sB, oB = cam:WorldToViewportPoint(Vector3.new(cx, y0, cz))
-    if oT and oB and sT.Z > 0 and sB.Z > 0 then
+    local sT = toScreen(Vector3.new(cx, y1, cz))
+    local sB = toScreen(Vector3.new(cx, y0, cz))
+    if sT and sB then
         local minY = math.min(sT.Y, sB.Y)
         local maxY = math.max(sT.Y, sB.Y)
         local height = maxY - minY
@@ -1203,8 +1216,8 @@ local function updateUnit(it, camPos)
         local headPart = (rig and rig.head) or ch:FindFirstChild("Head")
         local nameX = cx
         if headPart and headPart.Parent then
-            local hp, hon = cam:WorldToViewportPoint(headPart.Position)
-            if hon and hp.Z > 0 then nameX = hp.X end
+            local hp = toScreen(headPart.Position)
+            if hp then nameX = hp.X end
         end
         local tsz = math.clamp(math.floor(height * 0.14), 6, 8)
         if e._tsz ~= tsz then e.name.TextSize = tsz; e._tsz = tsz end
@@ -1428,8 +1441,8 @@ local function updateBullets()
             local sp = rec.sp
             table.clear(sp)
             for k = 1, #tr do
-                local s, okp = cam:WorldToViewportPoint(tr[k])
-                if okp and s.Z > 0 and math.abs(s.X) < sw * 3 and math.abs(s.Y) < sh * 3 then
+                local s = toScreen(tr[k])
+                if s and math.abs(s.X) < sw * 3 and math.abs(s.Y) < sh * 3 then
                     sp[k] = Vector2.new(s.X, s.Y)
                 end
             end
@@ -1455,8 +1468,8 @@ local function updateBullets()
                     return workspace:Raycast(pos, dir * reach, params)
                 end)
                 if okr and res then endPos = res.Position end
-                local se, oke = cam:WorldToViewportPoint(endPos)
-                if oke and se.Z > 0 then
+                local se = toScreen(endPos)
+                if se then
                     local a = sp[#tr]
                     local b = Vector2.new(se.X, se.Y)
                     local len = (b - a).Magnitude
@@ -1587,8 +1600,8 @@ local function foxConsider(ch, label, best, bestD, center)
     local rig = getRig(ch)
     local head = (rig and rig.head) or ch:FindFirstChild("Head")
     if not head or not head.Parent then return best, bestD end
-    local s, on = cam:WorldToViewportPoint(head.Position)
-    if not on or s.Z <= 0 then return best, bestD end
+    local s = toScreen(head.Position)
+    if not s then return best, bestD end
     local p = Vector2.new(s.X, s.Y)
     local d = (p - center).Magnitude
     if d < bestD then
@@ -1606,7 +1619,8 @@ local function updateFox()
         return
     end
     local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+    local far = cam.CFrame.Position + cam.CFrame.LookVector * 2000
+    local center = toScreen(far) or Vector2.new(vp.X * 0.5, vp.Y * 0.5)
     local radius = CFG["foxRadius"]
     local best, bestD = nil, radius
 
@@ -1664,6 +1678,8 @@ end))
 CFG["aim".."Master"] = true
 CFG["aim".."Lead"]   = 0.85
 CFG["aim".."Drop"]   = true
+CFG["aim".."Mode"]   = "both"   -- vel=只改 startVel / dir=只改方向参数 / both=两个一起改
+CFG["aimLog"]        = false    -- 想看每次开火有几发弹就改 true
 
 local function aimPointOf(ch)
     local rig = getRig(ch)
@@ -1688,15 +1704,16 @@ local function aimSolve(sp, goal, speed)
     return d.Unit * speed
 end
 
-local function aimPatchShot(bag)
+-- bag 是 { projectiles = {...}, ammoType = ... }，只改弹体自己带的字段 + 返回新方向
+local function aimPatchShot(bag, patchVel)
     local tgt = FOX.target
-    if not (CFG["aim".."Master"] and tgt and tgt.Parent) then return false end
+    if not (CFG["aim".."Master"] and tgt and tgt.Parent) then return nil end
     local goal = aimPointOf(tgt)
-    if not goal then return false end
+    if not goal then return nil end
     local root = tgt:FindFirstChild("HumanoidRootPart")
     local lead = (root and root.AssemblyLinearVelocity) or Vector3.new(0, 0, 0)
-    local moved = false
     local list = bag.projectiles
+    local dir, count = nil, 0
     for i = 1, #list do
         local pr = list[i]
         if type(pr) == "table" then
@@ -1714,14 +1731,18 @@ local function aimPatchShot(bag)
                         nv = d.Magnitude > 0.01 and d.Unit * speed or nil
                     end
                     if nv then
-                        pr.startVel = nv
-                        moved = true
+                        if patchVel then pr.startVel = nv end
+                        dir = dir or nv.Unit
+                        count = count + 1
                     end
                 end
             end
         end
     end
-    return moved
+    if CFG["aimLog"] and count > 0 then
+        print("[aim] -> " .. tostring(FOX.tname) .. "  本次弹数=" .. tostring(#list))
+    end
+    return dir
 end
 
 local aimHooked = false
@@ -1735,23 +1756,48 @@ local function aimHook()
         local old
         old = hookmetamethod(game, "__namecall", function(self, ...)
             local method = getnamecallmethod()
-            if (method == "FireServer" or method == "InvokeServer") and not checkcaller() then
-                if CFG["aim".."Master"] then
-                    local args = { ... }
-                    for i = 1, #args do
-                        local v = args[i]
+            if (method == "FireServer" or method == "InvokeServer")
+                and not checkcaller() and CFG["aim".."Master"] then
+                -- 整段包在 pcall 里：改包出错也照常把这一次射击放出去，绝不吞包
+                local src = table.pack(...)
+                local okp, packed, patched = pcall(function()
+                    local pack = table.pack(table.unpack(src, 1, src.n))
+                    local mode = CFG["aim".."Mode"] or "both"
+                    local got = false
+                    for i = 1, pack.n do
+                        local v = pack[i]
                         if type(v) == "table" and type(v.projectiles) == "table" then
-                            pcall(aimPatchShot, v)
+                            local d = aimPatchShot(v, mode ~= "dir")
+                            if d then
+                                got = true
+                                if mode ~= "vel" then
+                                    -- 同一包里那个单位向量方向参数，必须跟新初速一致，否则服务端判不一致直接丢包
+                                    for j = 1, pack.n do
+                                        local a = pack[j]
+                                        if typeof(a) == "Vector3" and math.abs(a.Magnitude - 1) < 0.2 then
+                                            pack[j] = d
+                                        end
+                                    end
+                                end
+                            end
                             break
                         end
                     end
+                    return pack, got
+                end)
+                if okp and patched then
+                    return old(self, table.unpack(packed, 1, packed.n))
                 end
             end
             return old(self, ...)
         end)
     end)
     aimHooked = ok
-    if not ok then print("[aim] namecall 挂钩失败") end
+    if ok then
+        print("[aim] 已挂发射包")
+    else
+        print("[aim] namecall 挂钩失败")
+    end
 end
 aimHook()
 
