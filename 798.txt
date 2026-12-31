@@ -74,7 +74,7 @@ CFG["offY"]              = 0
 CFG["useDrawing"]        = false   -- false=全部用 GUI 帧画（和方框同一套坐标，永不偏移）
 -- -------- 自瞄（搬自 798） --------
 CFG["aimAssist"]    = true
-CFG["fov"]          = 180
+CFG["fov"]          = 240
 CFG["showFov"]      = true
 CFG["aimVisible"]   = true
 CFG["npcAim"]       = true
@@ -87,9 +87,10 @@ CFG["pred"]         = 0
 CFG["recoil"]       = 0
 CFG["scopeFov"]     = 45
 CFG["ballSize"]     = 38
-CFG["forceHuman"]   = false
 CFG["aimAlways"]    = false
+CFG["camHook"]     = true
 CFG["boxScale"]     = 100
+CFG["boxStyleToggle"] = true
 OFF_X, OFF_Y = CFG["offX"], CFG["offY"]
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
@@ -266,39 +267,139 @@ local function collectParts(ch)
     return parts, motors
 end
 
+-- 骨骼：先按部件名找标准骨架（R6/R15 名字），找不到就按几何做“一竖四肢”，
+-- 这样永远是一副干净的人形，不会像马达连线那样满屏乱交叉。
 local function buildRig(ch)
     local parts, motors = collectParts(ch)
     if #parts == 0 then return nil end
     local head = pickHead(parts)
     local root = pickRoot(parts)
+
+    local function roleOf(p)
+        local n = string.lower(p.Name)
+        local function has(w) return string.find(n, w, 1, true) ~= nil end
+        if has("head") or has("头") then return "head" end
+        if has("upper torso") or has("uppertorso") or has("chest") or has("spine") or has("torso") or has("躯干") then return "chest" end
+        if has("pelvis") or has("lower torso") or has("lowertorso") or has("waist") or has("hips") then return "pelvis" end
+        if has("upper arm") or has("upperarm") or has("shoulder") or has("上臂") then return "uarm" end
+        if has("lower arm") or has("lowerarm") or has("forearm") or has("小臂") then return "larm" end
+        if has("hand") or has("手") then return "hand" end
+        if has("upper leg") or has("upperleg") or has("thigh") or has("大腿") then return "uleg" end
+        if has("lower leg") or has("lowerleg") or has("shin") or has("小腿") then return "lleg" end
+        if has("foot") or has("脚") then return "foot" end
+        if has("arm") or has("臂") then return "uarm" end
+        if has("leg") or has("腿") then return "uleg" end
+        return nil
+    end
+
+    local byRole = {}
+    for _, p in ipairs(parts) do
+        local r = roleOf(p)
+        if r then
+            byRole[r] = byRole[r] or {}
+            table.insert(byRole[r], p)
+        end
+    end
+    local function first(r) local t = byRole[r]; return t and t[1] end
+    local function side(r, right)
+        local t = byRole[r]
+        if not t then return nil end
+        local best, bd
+        local cx = head and head.Position.X or root and root.Position.X or 0
+        for _, p in ipairs(t) do
+            local dx = p.Position.X - cx
+            local d = right and -dx or dx   -- right 侧取 dx 最大
+            if not bd or d > bd then bd, best = d, p end
+        end
+        return best
+    end
+
     local bones = {}
-
-    local function push(a, al, b, bl)
-        if not a or not b then return end
-        local wa = a.CFrame:PointToWorldSpace(al)
-        local wb = b.CFrame:PointToWorldSpace(bl)
-        if (wb - wa).Magnitude > 0.12 then
-            bones[#bones + 1] = { a = a, al = al, b = b, bl = bl }
-        end
+    local function push(a, b)
+        if not a or not b or a == b then return end
+        if (a.Position - b.Position).Magnitude < 0.15 then return end
+        bones[#bones + 1] = { a = a, al = Vector3.zero, b = b, bl = Vector3.zero }
     end
 
-    for _, m in ipairs(motors) do
-        local p0, p1 = m.Part0, m.Part1
-        local worldPivot = (p0.CFrame * (m.C0 or CFrame.new())).Position
-        local l0 = p0.CFrame:PointToObjectSpace(worldPivot)
-        if p1 == head then
-            push(p0, l0, head, Vector3.new(0, 0, 0))
-        else
-            push(p0, l0, p1, farEndLocal(p1, worldPivot))
-        end
+    local chest, pelvis = first("chest"), first("pelvis")
+    if not chest then chest = root end
+    if not pelvis then pelvis = chest end
+    local usedName = false
+
+    if head and chest then push(head, chest); usedName = true end
+    if chest and pelvis and chest ~= pelvis then push(chest, pelvis); usedName = true end
+    for _, r in ipairs({"uarm", "larm", "hand"}) do
+        local l, rr = side(r, false), side(r, true)
+        if l or rr then usedName = true end
+        if l then push(chest, l) end
+        if rr then push(chest, rr) end
+    end
+    for _, r in ipairs({"uleg", "lleg", "foot"}) do
+        local l, rr = side(r, false), side(r, true)
+        if l or rr then usedName = true end
+        if l then push(pelvis, l) end
+        if rr then push(pelvis, rr) end
     end
 
-    -- 完全取不到关节时：从躯干中心向其它部件连线，至少不空
-    if #bones == 0 and root and #parts > 1 then
+    -- 名字认不出来（自定义体型）：按几何画一竖四肢
+    if not usedName then
+        local hd = head
+        local topY, botY = -math.huge, math.huge
+        local topPart, botPart
         for _, p in ipairs(parts) do
-            if p ~= root then
-                push(root, Vector3.new(0, 0, 0), p, farEndLocal(p, root.Position))
+            local y = p.Position.Y
+            if y > topY then topY, topPart = y, p end
+            if y < botY then botY, botPart = y, p end
+        end
+        hd = hd or topPart
+        if not hd or not botPart then return { t = os.clock(), parts = parts, bones = {}, head = hd, root = root } end
+        local H = math.max(topY - botY, 0.5)
+        local cx = hd.Position.X
+        local cz = hd.Position.Z
+        local spineBot = botPart.Position
+        local armLvl = topY - H * 0.30
+        local legLvl = topY - H * 0.56
+        local armL, armR, legL, legR
+        local dAL, dAR, dLL, dLR = math.huge, math.huge, math.huge, math.huge
+        for _, p in ipairs(parts) do
+            if p ~= hd and p ~= botPart then
+                local dx = p.Position.X - cx
+                local dy = p.Position.Y
+                local dArm = math.abs(dy - armLvl)
+                local dLeg = math.abs(dy - legLvl)
+                if dArm < dLeg then
+                    if dx < 0 and dArm < dAL then dAL, armL = dArm, p end
+                    if dx > 0 and dArm < dAR then dAR, armR = dArm, p end
+                else
+                    if dx < 0 and dLeg < dLL then dLL, legL = dLeg, p end
+                    if dx > 0 and dLeg < dLR then dLR, legR = dLeg, p end
+                end
             end
+        end
+        local spineTopP, spineBotP
+        -- 用两个虚拟位置画主干：需要一个 Part 作为载体，所以直接用头/最底部件的中心连线
+        spineTopP, spineBotP = hd, botPart
+        bones[#bones + 1] = { a = spineTopP, al = Vector3.zero, b = spineBotP, bl = Vector3.zero }
+        -- 四肢从躯干中部连出去
+        local function midRef(frac)
+            local wp = hd.Position + (botPart.Position - hd.Position) * frac
+            return hd, hd.CFrame:PointToObjectSpace(wp)
+        end
+        if armL then
+            local ma, mo = midRef(0.34)
+            bones[#bones + 1] = { a = ma, al = mo, b = armL, bl = Vector3.zero }
+        end
+        if armR then
+            local ma, mo = midRef(0.34)
+            bones[#bones + 1] = { a = ma, al = mo, b = armR, bl = Vector3.zero }
+        end
+        if legL then
+            local ma, mo = midRef(0.60)
+            bones[#bones + 1] = { a = ma, al = mo, b = legL, bl = Vector3.zero }
+        end
+        if legR then
+            local ma, mo = midRef(0.60)
+            bones[#bones + 1] = { a = ma, al = mo, b = legR, bl = Vector3.zero }
         end
     end
 
@@ -668,7 +769,7 @@ local function buildUI()
     }) do
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
-    makeSwitch(pages.draw, dy, "全部按真人画", "forceHuman"); dy = dy+28
+    makeSwitch(pages.draw, dy, "方框：四角/立方", "boxStyleToggle"); dy = dy+28
     makeSlider(pages.draw, dy, "方框缩放%", 60, 200, CFG["boxScale"], ACCENT, function(v) CFG["boxScale"] = v end)
     dy = dy + 40
 
@@ -679,6 +780,7 @@ local function buildUI()
     for _, pair in ipairs({
         {"自瞄总开关", "aimAssist"},
         {"常开自瞄", "aimAlways"},
+        {"相机接管(hook)", "camHook"},
         {"自瞄圈显示", "showFov"},
         {"视线判定", "aimVisible"},
         {"自瞄NPC", "npcAim"},
@@ -1129,21 +1231,13 @@ local function drawSkeleton(r, rig, color)
             end
         end
     end
-    -- 关节圆点
-    local dotCol = color:Lerp(Color3.new(1, 1, 1), 0.45)
-    for i = 1, pn do
-        local p = pts[i]
-        local d = boneDotSlot(r, i)
-        if r.mode == "drawing" then
-            d.Position = p
-            d.Radius = 2.4
-            d.Color = dotCol
-            d.Visible = true
-        else
-            d.Position = UDim2.fromOffset(p.X, p.Y)
-            d.Size = UDim2.fromOffset(4, 4)
-            d.BackgroundColor3 = dotCol
-            d.Visible = true
+    -- 关节圆点（只留极小的几个关键点，避免满屏绿点）
+    if r.dots then
+        for i = 1, #r.dots do
+            local d = r.dots[i]
+            if d.Visible then
+                if r.mode == "drawing" then d.Visible = false else d.Visible = false end
+            end
         end
     end
     if r.mode == "drawing" then
@@ -1411,40 +1505,44 @@ local function playerById()
 end
 
 local plateCache = setmetatable({}, { __mode = "k" })
+local plateLabel = setmetatable({}, { __mode = "k" })
 
--- 角色模型里挂的铭牌文字 == 某个玩家名/显示名 → 这是真人身体
-local function nameplateMatches(m, players)
+-- 读角色身上挂的铭牌文字（真人身体上一般是账号名，人机是 NPC 名或模型名）
+local function plateText(m)
     local now = os.clock()
     local rec = plateCache[m]
-    if rec and now - rec.t < 3 then return rec.v end
-    local v = false
-    local texts = {}
+    if rec and now - rec.t < 2.5 then return rec.v end
+    local v = nil
     local cnt = 0
     for _, d in ipairs(m:GetDescendants()) do
+        cnt = cnt + 1
+        if cnt > 80 then break end
         if d:IsA("TextLabel") then
-            cnt = cnt + 1
             local t = d.Text
-            if t and t ~= "" then texts[#texts+1] = string.lower(t) end
-            if cnt >= 40 then break end
-        elseif d:IsA("BillboardGui") then
-            cnt = cnt + 1
-            if cnt >= 40 then break end
-        end
-    end
-    if #texts > 0 then
-        for i = 1, #players do
-            local p2 = players[i]
-            local n1, n2 = string.lower(p2.Name), string.lower(p2.DisplayName)
-            for j = 1, #texts do
-                local tx = texts[j]
-                if tx == n1 or tx == n2 then v = true; break end
-                if #tx > 3 and (string.find(tx, n1, 1, true) or string.find(tx, n2, 1, true)) then v = true; break end
-            end
-            if v then break end
+            if t and t ~= "" then v = t; break end
+        elseif d:IsA("TextLabel") == false and d:IsA("BillboardGui") then
+            local tl = d:FindFirstChildWhichIsA("TextLabel", true)
+            if tl and tl.Text and tl.Text ~= "" then v = tl.Text; break end
         end
     end
     plateCache[m] = { t = now, v = v }
+    if v then plateLabel[m] = v end
     return v
+end
+
+local function nameplateMatches(m, players)
+    local t = plateText(m)
+    if not t or t == "" then return false end
+    local lt = string.lower(t)
+    for i = 1, #players do
+        local p2 = players[i]
+        local n1, n2 = string.lower(p2.Name), string.lower(p2.DisplayName)
+        if lt == n1 or lt == n2 then return p2 end
+        -- 铭牌常带前后缀，比如 “名字 [血量]”
+        if #n1 >= 4 and string.find(lt, n1, 1, true) then return p2 end
+        if #n2 >= 4 and string.find(lt, n2, 1, true) then return p2 end
+    end
+    return false
 end
 
 local function playerLink(m, owner, byId, hum, players)
@@ -1503,7 +1601,7 @@ local function playerLink(m, owner, byId, hum, players)
 end
 
 local function refreshNPC()
-    local allowNPC = CFG["npcMaster"] or CFG["forceHuman"]
+    local allowNPC = CFG["npcMaster"]
     local now = os.clock()
     if now - lastNPCScan < NPC_REFRESH then return end
     lastNPCScan = now
@@ -1527,6 +1625,10 @@ local function refreshNPC()
             local hum = desc:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
                 local pl = playerLink(desc, owner, byId, hum, players)
+                if not pl then
+                    local mp = nameplateMatches(desc, players)
+                    if mp then pl = mp end
+                end
                 if pl then
                     local ch = pl.Character
                     if not (ch and ch:FindFirstChildOfClass("Humanoid")) then
@@ -1543,17 +1645,11 @@ local function refreshNPC()
                         end
                     end
                     if not skipNear then
-                        if nameplateMatches(desc, players) then
-                            an = an + 1
-                            anonTmp[an] = desc
-                            anonLabel[desc] = tr(desc.Name)
-                        elseif allowNPC then
-                            n = n + 1
-                            if n <= NPC_LIMIT then
-                                tmp[n] = desc
-                                npcLabel[desc] = tr(desc.Name)
-                                npcBoss[desc] = isBossName(desc.Name)
-                            end
+                        n = n + 1
+                        if n <= NPC_LIMIT then
+                            tmp[n] = desc
+                            npcLabel[desc] = plateText(desc) or tr(desc.Name)
+                            npcBoss[desc] = isBossName(desc.Name)
                         end
                     end
                 end
@@ -1634,14 +1730,8 @@ local function buildList()
                 espCount = espCount + 1
                 local it = espList[espCount]
                 if not it then it = {}; espList[espCount] = it end
-                -- 全部按真人画：把没归属的身体也当真人（绿框）
-                if CFG["forceHuman"] then
-                    it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, false, false
-                    CNT.anon = CNT.anon + 1
-                else
-                    it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, true, npcBoss[m] == true
-                    CNT.npc = CNT.npc + 1
-                end
+                it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, true, npcBoss[m] == true
+                CNT.npc = CNT.npc + 1
             end
         end
     end
@@ -1724,13 +1814,53 @@ local function updateUnit(it, camPos)
     local thickness = isBoss and 2 or 1
     if e._c ~= color then e.st.Color = color; e._c = color end
     if e._th ~= thickness then e.st.Thickness = thickness; e._th = thickness end
-    -- 立体几何框：世界包围盒 8 顶点投影，连 12 条棱
-    local geoOk = false
-    if boxOn and WB.x0 then
+    -- 方框：两种样式
+    local style = CFG["boxStyleToggle"] and 1 or 0
+    local bs = (CFG["boxScale"] or 100) / 100
+    local fx0 = cx - width * bs * 0.5
+    local fx1 = cx + width * bs * 0.5
+    local fy0 = drawY + height * 0.5 - height * bs * 0.5
+    local fy1 = drawY + height * 0.5 + height * bs * 0.5
+    local drawn = false
+
+    if boxOn and style == 1 then
+        -- 四角折线：干净利落
+        local arm = math.clamp(height * 0.22, 8, 30)
+        local hw = 1.6
+        if e._ec ~= color then
+            for k = 1, 8 do e.edges[k].BackgroundColor3 = color end
+            e._ec = color
+        end
+        local function edge(i, x, y, len, rot, thick)
+            local f = e.edges[i]
+            if not f.Visible then f.Visible = true end
+            f.Position = UDim2.fromOffset(x, y)
+            f.Size = UDim2.fromOffset(len, thick or hw)
+            f.Rotation = rot
+        end
+        edge(1, fx0, fy0, arm, 0)
+        edge(2, fx0, fy0, arm, 90)
+        edge(3, fx1, fy0, arm, 180)
+        edge(4, fx1, fy0, arm, 90)
+        edge(5, fx0, fy1, arm, 0)
+        edge(6, fx0, fy1, arm, -90)
+        edge(7, fx1, fy1, arm, 180)
+        edge(8, fx1, fy1, arm, -90)
+        for k = 9, 12 do
+            local f = e.edges[k]
+            if f.Visible then f.Visible = false end
+        end
+        for j = 1, 8 do
+            local vf = e.verts[j]
+            if vf.Visible then vf.Visible = false end
+        end
+        drawn = true
+    elseif boxOn and style == 0 and WB.x0 then
+        -- 立方体：世界包围盒 8 顶点投影，连 12 条棱
         local vp = cam.ViewportSize
         local sx, sy = {}, {}
         local allOk = true
-        local k = (CFG["boxScale"] or 100) / 100
+        local kk = bs
         local mx = (WB.x0 + WB.x1) * 0.5
         local my = (WB.y0 + WB.y1) * 0.5
         local mz = (WB.z0 + WB.z1) * 0.5
@@ -1739,42 +1869,41 @@ local function updateUnit(it, camPos)
             local wx = v[1] == 1 and WB.x1 or WB.x0
             local wy = v[2] == 1 and WB.y1 or WB.y0
             local wz = v[3] == 1 and WB.z1 or WB.z0
-            local w = Vector3.new(mx + (wx - mx) * k, my + (wy - my) * k, mz + (wz - mz) * k)
-            local s = toScreen(w)
-            if not s or s.X < -vp.X or s.X > vp.X * 2 or s.Y < -vp.Y or s.Y > vp.Y * 2 then
+            local w = Vector3.new(mx + (wx - mx) * kk, my + (wy - my) * kk, mz + (wz - mz) * kk)
+            local sp = toScreen(w)
+            if not sp or sp.X < -vp.X or sp.X > vp.X * 2 or sp.Y < -vp.Y or sp.Y > vp.Y * 2 then
                 allOk = false; break
             end
-            sx[j], sy[j] = s.X, s.Y
+            sx[j], sy[j] = sp.X, sp.Y
         end
         if allOk then
-            geoOk = true
             local recol = e._ec ~= color
+            local hw = 1.2
             for k = 1, 12 do
-                local a, b = BOX_E[k][1], BOX_E[k][2]
+                local pa, pb = BOX_E[k][1], BOX_E[k][2]
                 local f = e.edges[k]
-                local dx, dy = sx[b] - sx[a], sy[b] - sy[a]
+                local dx, dy = sx[pb] - sx[pa], sy[pb] - sy[pa]
                 local len = math.sqrt(dx * dx + dy * dy)
                 if len < 1 then
                     if f.Visible then f.Visible = false end
                 else
                     if not f.Visible then f.Visible = true end
-                    f.Position = UDim2.fromOffset(sx[a], sy[a])
-                    f.Size = UDim2.fromOffset(len, thickness)
+                    f.Position = UDim2.fromOffset(sx[pa], sy[pa])
+                    f.Size = UDim2.fromOffset(len, hw)
                     f.Rotation = math.deg(math.atan2(dy, dx))
                     if recol then f.BackgroundColor3 = color end
                 end
             end
             for j = 1, 8 do
                 local vf = e.verts[j]
-                if not vf.Visible then vf.Visible = true end
-                vf.Position = UDim2.fromOffset(sx[j], sy[j])
-                vf.Size = UDim2.fromOffset(thickness + 1.5, thickness + 1.5)
-                if recol then vf.BackgroundColor3 = color end
+                if vf.Visible then vf.Visible = false end
             end
             if recol then e._ec = color end
+            drawn = true
         end
     end
-    if not geoOk then
+
+    if not drawn then
         for k = 1, 12 do
             local f = e.edges[k]
             if f.Visible then f.Visible = false end
@@ -1783,22 +1912,21 @@ local function updateUnit(it, camPos)
             local vf = e.verts[j]
             if vf.Visible then vf.Visible = false end
         end
+        -- 立方体投影失败时退回一个干净的平面框
+        if boxOn then
+            e.box.Size = UDim2.fromOffset(width * bs, height * bs)
+            e.box.Position = UDim2.fromOffset(fx0, fy0)
+        end
     end
-    -- 立方体画不出来（贴脸/出屏）时退回平面框
-    local flatOn = boxOn and not geoOk
+    local flatOn = boxOn and not drawn
     if e._bv ~= flatOn then e.box.Visible = flatOn; e._bv = flatOn end
-    if flatOn then
-        local bs = (CFG["boxScale"] or 100) / 100
-        local fw, fh = width * bs, height * bs
-        e.box.Size = UDim2.fromOffset(fw, fh)
-        e.box.Position = UDim2.fromOffset(cx - fw * 0.5, drawY + height * 0.5 - fh * 0.5)
-    end
     if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
     if nameOn then
         local dist = math.floor((r.Position - camPos).Magnitude)
         if e._lastDist ~= dist or e._lastBoss ~= isBoss then
             e._lastDist, e._lastBoss = dist, isBoss
-            local txt = (isBoss and "【BOSS】" or "") .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
+            local tag = isBoss and "【BOSS】" or (isNPC and "【人机】" or "【真人】")
+            local txt = tag .. it.label .. (CFG.distance and (" [" .. dist .. "m]") or "")
             e.name.Text = txt
         end
         local ncol = isBoss and BOSS_NAME_COLOR or WHITE
@@ -1898,6 +2026,46 @@ local function pickAimTarget(strictVis)
 end
 
 local aimPickAcc = 0
+local camWrites = 0
+local aimWant = nil
+local aimOn = false
+local camHookOn = false
+local inCamHook = false
+
+-- 相机接管：直接挂在 game 的属性写入上，游戏每次写 Camera.CFrame 都会被改成对准目标。
+-- 这样不管游戏在哪一帧、什么优先级写相机，最后看到的都是准星已经贴到目标身上。
+local function installCamHook()
+    if camHookOn then return true end
+    if not (getrawmetatable and setreadonly and newcclosure) then return false end
+    local gm = getrawmetatable(game)
+    if not gm then return false end
+    local oldNI = gm.__newindex
+    if not oldNI then return false end
+    local ok = pcall(setreadonly, gm, false)
+    if not ok then return false end
+    local newNI = newcclosure(function(t, k, v)
+        if k == "CFrame" and aimOn and aimWant and not inCamHook and t == cam then
+            if typeof(v) == "CFrame" then
+                inCamHook = true
+                local d = aimWant - v.Position
+                if d.Magnitude > 0.05 then
+                    local okCF, newCF = pcall(function()
+                        return CFrame.lookAt(v.Position, aimWant)
+                    end)
+                    if okCF and newCF then v = newCF end
+                    camWrites = camWrites + 1
+                end
+                inCamHook = false
+            end
+        end
+        return oldNI(t, k, v)
+    end)
+    gm.__newindex = newNI
+    pcall(setreadonly, gm, true)
+    camHookOn = true
+    return true
+end
+
 local aimUiAcc = 0
 local function aimTick(dt)
     local curCam = workspace.CurrentCamera
@@ -1938,8 +2106,15 @@ local function aimTick(dt)
         AIM = nil
     end
 
+    -- 相机接管开关
+    if CFG["camHook"] and not camHookOn then
+        pcall(installCamHook)
+    end
+    aimOn = CFG["aimAssist"] and wantAim and AIM ~= nil and not (aimBall and aimBall.pressed and aimBall.moved)
+    aimWant = AIM and AIM.pos or nil
+
     -- 相机吸附（只转视角，不动位置）
-    if CFG["aimAssist"] and wantAim and not (aimBall and aimBall.moved) and AIM then
+    if AIM and aimOn and not CFG["camHook"] then
         local aimPos = AIM.pos
         if CFG["pred"] > 0 and AIM.ch then
             local v = getVel(AIM.ch, aimPos)
@@ -1947,6 +2122,7 @@ local function aimTick(dt)
         end
         local alpha = 1 - (CFG["smooth"] / 100) * 0.97
         cam.CFrame = cam.CFrame:Lerp(CFrame.lookAt(cam.CFrame.Position, aimPos), math.clamp(alpha, 0.03, 1))
+        camWrites = camWrites + 1
         if CFG["recoil"] > 0 then
             local maxR = (CFG["recoil"] / 100) * 0.12
             recoilAcc = math.min(recoilAcc + dt * maxR * 2.2, maxR)
@@ -2012,15 +2188,15 @@ local function aimTick(dt)
             local mode = "待机"
             if wantAim then mode = "自瞄中"
             elseif scopeActive then mode = "开镜" end
-            aimStatLbl.Text = string.format("锁定:%s  %dpx\n状态:%s  圈:%d\n平滑:%d 预判:%dms",
-                nm, dp, mode, CFG["fov"], CFG["smooth"], CFG["pred"])
+            aimStatLbl.Text = string.format("锁定:%s  %dpx\n状态:%s 圈:%d\n平滑:%d 预判:%dms\n相机接管:%d",
+                nm, dp, mode, CFG["fov"], CFG["smooth"], CFG["pred"], camWrites)
         end
     end
 end
 
 -- 绑在相机优先级之后再改相机，否则游戏的相机脚本每帧都会把它盖掉（这就是之前“自瞄没用”的原因）
 pcall(function() RS:UnbindFromRenderStep("dbg_aimstep") end)
-RS:BindToRenderStep("dbg_aimstep", Enum.RenderPriority.Camera.Value + 1, function(dt)
+RS:BindToRenderStep("dbg_aimstep", Enum.RenderPriority.Last.Value - 10, function(dt)
     if DEAD then return end
     pcall(aimTick, dt)
 end)
