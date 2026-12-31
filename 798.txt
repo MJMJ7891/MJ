@@ -41,7 +41,6 @@ local randBallPrefix = "b"..tostring(math.random(100000,999999))
 local balls, sliders = {}, {}
 local FovCircle, TracerLine, aimStatLbl = nil, nil, nil
 local aimBall, scopeBall = nil, nil
-local FOX = { target = nil, tname = "", pos = nil }   -- 前向声明，追踪页状态行要用
 local isAiming, scopeActive = false, false
 local baseFOV = (cam and cam.FieldOfView) or 70
 local recoilAcc = 0
@@ -75,7 +74,7 @@ CFG["offY"]              = 0
 CFG["useDrawing"]        = false   -- false=全部用 GUI 帧画（和方框同一套坐标，永不偏移）
 -- -------- 自瞄（搬自 798） --------
 CFG["aimAssist"]    = true
-CFG["fov"]          = 85
+CFG["fov"]          = 180
 CFG["showFov"]      = true
 CFG["aimVisible"]   = true
 CFG["npcAim"]       = true
@@ -88,6 +87,9 @@ CFG["pred"]         = 0
 CFG["recoil"]       = 0
 CFG["scopeFov"]     = 45
 CFG["ballSize"]     = 38
+CFG["forceHuman"]   = false
+CFG["aimAlways"]    = false
+CFG["boxScale"]     = 100
 OFF_X, OFF_Y = CFG["offX"], CFG["offY"]
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
@@ -571,188 +573,6 @@ local function getVel(ch, pos)
     return Vector3.zero
 end
 
---==================================================================
--- 子弹轨迹重建
--- 这游戏客户端没有飞行弹体，所以不抓弹体，改成“重建”：
---   数据源1：服务端广播包（别人开枪若 FireAllClients，参数里带起点/方向）
---   数据源2：枪声 / 枪口火光（复制到客户端的实例，位置就是枪口）
--- 拿到起点+方向后按弹速外推，射线求落点，画成一条淡出的弹道。
---==================================================================
-local RSTORAGE = game:GetService("ReplicatedStorage")
-
-CFG["btMaster"]  = true
-CFG["btSound"]   = true
-CFG["btSpeed"]   = 240     -- 弹速，看不到线或线太快/太慢就调这里
-CFG["btLife"]    = 2.2
-CFG["btMax"]     = 24
-CFG["btSeg"]     = 12
-CFG["btGravity"] = 0
-CFG["btColor"]   = Color3.fromRGB(255, 215, 80)
-
---==================== 弹道追踪（精简实现：只用真实包数据） ====================
-local SEGS, SEGUI = {}, {}
-local BT_C = { fire = 0, hit = 0 }
-CFG["btGravity"] = 40        -- 弧线弯多少（视觉用）
-CFG["btBend"]    = false     -- 改包拐弯（改发射包 + 假视角）
-
-local GRAV = function() return Vector3.new(0, -math.abs(CFG["btGravity"] or 40), 0) end
-
-local function pushShot(o, v, flight)
-    if not CFG["btMaster"] then return end
-    if typeof(o) ~= "Vector3" or typeof(v) ~= "Vector3" or v.Magnitude < 5 then return end
-    flight = flight or math.clamp(220 / v.Magnitude, 0.12, 1.6)
-    if #SEGS >= 10 then table.remove(SEGS, 1) end
-    SEGS[#SEGS + 1] = { o = o, v = v, flight = flight, life = flight + 0.7, t0 = os.clock() }
-end
-
-local function btLine(i)
-    local f = SEGUI[i]
-    if not f then
-        f = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
-            BackgroundColor3 = CFG["btColor"], Visible = false, ZIndex = 17}, GUI)
-        SEGUI[i] = f
-    end
-    return f
-end
-
-local NSEG = 14
-local function btRender()
-    if not (CFG["btMaster"] and GUI and not DEAD) then
-        for i = 1, #SEGUI do if SEGUI[i].Visible then SEGUI[i].Visible = false end end
-        return
-    end
-    local g = GRAV()
-    local now, used, i = os.clock(), 0, 1
-    while i <= #SEGS do
-        local sg = SEGS[i]
-        local age = now - sg.t0
-        if age > sg.life then
-            table.remove(SEGS, i)
-        else
-            local alpha = math.clamp(1 - age / sg.life, 0, 1)
-            local prev
-            for k = 0, NSEG do
-                local t = sg.flight * k / NSEG
-                local pos = sg.o + sg.v * t + g * (0.5 * t * t)
-                local sc = toScreen(pos)
-                if prev and sc then
-                    local dx, dy = sc.X - prev.X, sc.Y - prev.Y
-                    local len = math.sqrt(dx * dx + dy * dy)
-                    if len > 0.6 and len < 2000 then
-                        used = used + 1
-                        local f = btLine(used)
-                        f.Visible = true
-                        f.BackgroundColor3 = CFG["btColor"]
-                        f.BackgroundTransparency = math.clamp(1 - alpha * 0.9, 0, 1)
-                        f.Position = UDim2.fromOffset(prev.X, prev.Y)
-                        f.Size = UDim2.fromOffset(len, 1)
-                        f.Rotation = math.deg(math.atan2(dy, dx))
-                    end
-                end
-                prev = sc
-            end
-            i = i + 1
-        end
-    end
-    for k = used + 1, #SEGUI do
-        if SEGUI[k].Visible then SEGUI[k].Visible = false end
-    end
-end
-
-local function btv(v) return typeof(v) == "Vector3" and v or nil end
-
--- 命中包 attack = {pointStart, hitPositionWorld, travelTime, hitBone...}
--- 发射包 projectiles = {[1] = {startPos, startVel, seed, projectileID}}
-local function eatTable(t)
-    if type(t) ~= "table" then return end
-    local at = t.attack
-    if type(at) == "table" then
-        local s1, hw = btv(at.pointStart), btv(at.hitPositionWorld)
-        if s1 and hw then
-            BT_C.hit = BT_C.hit + 1
-            local T = tonumber(t.travelTime) or 0.12
-            if T < 0.02 then T = 0.02 end
-            local g = GRAV()
-            -- 反解初速，让弧线在 T 时刻正好落在命中点
-            local v = (hw - s1) / T - g * (0.5 * T)
-            pushShot(s1, v, T)
-        end
-    end
-    local ps = t.projectiles
-    if type(ps) == "table" then
-        for _, pr in pairs(ps) do
-            if type(pr) == "table" then
-                local sp, sv = btv(pr.startPos), btv(pr.startVel)
-                if sp and sv and sv.Magnitude > 30 then
-                    BT_C.fire = BT_C.fire + 1
-                    pushShot(sp, sv, math.clamp(260 / sv.Magnitude, 0.15, 1.6))
-                end
-            end
-        end
-    end
-end
-
-local function eatArgs(...)
-    for i = 1, select("#", ...) do
-        local v = select(i, ...)
-        if type(v) == "table" then eatTable(v) end
-    end
-end
-
-local BND = { on = false, bend = 0, st = 0, cal = nil, target = nil }
-local BEND = {}      -- 运行时函数，文件后段填充
-
--- 自己开枪：拦 FireServer
-pcall(function()
-    local old
-    old = hookmetamethod(game, "__namecall", function(self, ...)
-        local m = getnamecallmethod()
-        if m == "FireServer" or m == "InvokeServer" then
-            pcall(eatArgs, ...)
-            if CFG["btBend"] and BEND.on then
-                local done, res1, res2 = pcall(BEND.on, self, old, ...)
-                if done and res1 then return res2 end
-            end
-        end
-        return old(self, ...)
-    end)
-end)
-
--- 服务端广播 / 别人的包
-pcall(function()
-    local hooked = {}
-    local function hookRemote(o)
-        if hooked[o] then return end
-        hooked[o] = true
-        pcall(function()
-            o.OnClientEvent:Connect(function(...) pcall(eatArgs, ...) end)
-        end)
-    end
-    local function walk(obj, depth)
-        if depth > 4 then return end
-        for _, c in ipairs(obj:GetChildren()) do
-            if c:IsA("RemoteEvent") then
-                hookRemote(c)
-            elseif c:IsA("Folder") or c:IsA("Model") or c.ClassName == "Configuration" then
-                walk(c, depth + 1)
-            end
-        end
-    end
-    walk(RSTORAGE, 0)
-    RSTORAGE.DescendantAdded:Connect(function(o)
-        if o:IsA("RemoteEvent") then hookRemote(o) end
-    end)
-end)
-
-local btAccum = 0
-bind(RS.RenderStepped:Connect(function(dt)
-    if DEAD or not GUI then return end
-    btAccum = btAccum + dt
-    if btAccum < 1 / 30 then return end
-    btAccum = 0
-    pcall(btRender)
-end))
-
 local tabCol, contentBox
 local function buildUI()
     GUI = new("ScreenGui", {Name=randGuiName,ResetOnSpawn=false,DisplayOrder=999,IgnoreGuiInset=true},guiParent())
@@ -823,7 +643,7 @@ local function buildUI()
     contentBox = new("Frame", {Size=UDim2.new(0,130,1,-40),Position=UDim2.fromOffset(62,34),BackgroundTransparency=1, ZIndex=10},panel)
 
     local pages = {}
-    local order = {"draw", "track", "aim"}
+    local order = {"draw", "aim"}
     for _,k in ipairs(order) do
         pages[k] = new("ScrollingFrame", {
             Size=UDim2.new(1,0,1,0),
@@ -838,30 +658,19 @@ local function buildUI()
         },contentBox)
     end
     pages.draw.Visible = true
-    pages.track.Visible = false
     pages.aim.Visible = false
 
     local dy = 0
     for _,pair in ipairs({
-        {"ESP总开关", "enable".."ESP"}, {"方框", "box"}, {"骨骼", "skeleton"},
+        {"ESP总开关", "enable".."ESP"}, {"方框（立方体）", "box"}, {"骨骼", "skeleton"},
         {"名称+距离", "name"}, {"血量", "health"},
         {"人物武器", "weaponESP"},
     }) do
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
-
-    local ty = 0
-    for _, pair in ipairs({
-        {"弹道线", "btMaster"},
-        {"FOX 圈", "foxMaster"},
-        {"锁定线", "foxLine"},
-        {"瞄准线", "aimLine"},
-        {"拐弯（改包）", "btBend"},
-    }) do
-        makeSwitch(pages.track, ty, pair[1], pair[2]); ty = ty + 28
-    end
-    makeSlider(pages.track, ty, "FOX 圈半径", 40, 500, CFG["foxRadius"] or 150, CFG["foxColor"], function(v) CFG["foxRadius"] = v end)
-    ty = ty + 40
+    makeSwitch(pages.draw, dy, "全部按真人画", "forceHuman"); dy = dy+28
+    makeSlider(pages.draw, dy, "方框缩放%", 60, 200, CFG["boxScale"], ACCENT, function(v) CFG["boxScale"] = v end)
+    dy = dy + 40
 
     -- ---------------- 自瞄页 ----------------
     local ay = 0
@@ -869,6 +678,7 @@ local function buildUI()
     ay = ay + 40
     for _, pair in ipairs({
         {"自瞄总开关", "aimAssist"},
+        {"常开自瞄", "aimAlways"},
         {"自瞄圈显示", "showFov"},
         {"视线判定", "aimVisible"},
         {"自瞄NPC", "npcAim"},
@@ -893,26 +703,6 @@ local function buildUI()
         BackgroundTransparency=1, Text="锁定: 无", Font=Enum.Font.Code, TextSize=8, TextColor3=SUB_TEXT_COLOR,
         TextXAlignment=Enum.TextXAlignment.Left, TextYAlignment=Enum.TextYAlignment.Top,
         TextWrapped=true, ZIndex=11}, pages.aim)
-
-    local btStat = new("TextLabel", {Size=UDim2.new(1,0,0,44),Position=UDim2.fromOffset(2,ty + 4),
-        BackgroundTransparency=1,Text="",Font=Enum.Font.Code,TextSize=8,TextColor3=SUB_TEXT_COLOR,
-        TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
-        TextWrapped=true,ZIndex=11}, pages.track)
-    local btSA = 0
-    bind(RS.RenderStepped:Connect(function(dt)
-        if not pages.track.Visible then return end
-        btSA = btSA + dt
-        if btSA < 0.3 then return end
-        btSA = 0
-        local tgt = (FOX.tname ~= "" and FOX.tname) or "无"
-        local dp = -1
-        if FOX.pos and cam then
-            local vp = cam.ViewportSize
-            dp = math.floor((FOX.pos - Vector2.new(vp.X / 2, vp.Y / 2)).Magnitude)
-        end
-        btStat.Text = string.format("锁:%s  %dpx\n弹道%d 发%d 中%d\n改包%d 假视角%d",
-            tgt, dp, #SEGS, BT_C.fire, BT_C.hit, BND.bend, BND.st)
-    end))
 
     DIAG = new("TextLabel", {Size=UDim2.new(1,0,0,14),Position=UDim2.fromOffset(2,dy + 6),
         BackgroundTransparency=1,Text="扫描 0 · 绘制 0 · 距离 900",
@@ -951,7 +741,7 @@ local function buildUI()
     end
 
     local tabs, tabStrokes = {}, {}
-    local labels = {draw = "绘制", track = "追踪", aim = "自瞄"}
+    local labels = {draw = "绘制", aim = "自瞄"}
     local currentTab = "draw"
     local function selectTab(name)
         currentTab = name
@@ -1462,10 +1252,15 @@ local function newESP()
         edges[i] = new("Frame", {AnchorPoint=Vector2.new(0,0.5), BackgroundColor3=Color3.new(0,255,100),
             BorderSizePixel=0, Visible=false, ZIndex=5}, h)
     end
+    local verts = {}
+    for i = 1, 8 do
+        verts[i] = new("Frame", {AnchorPoint=Vector2.new(0.5,0.5), BackgroundColor3=Color3.new(0,255,100),
+            BorderSizePixel=0, Visible=false, ZIndex=6}, h)
+    end
     local bones = createBoneRenderer()
     return {
         holder=h,box=box,st=st,name=name,hpBg=hpBg,hpFg=hpFg,
-        edges=edges, bones=bones
+        edges=edges, verts=verts, bones=bones
     }
 end
 
@@ -1615,6 +1410,43 @@ local function playerById()
     return byId
 end
 
+local plateCache = setmetatable({}, { __mode = "k" })
+
+-- 角色模型里挂的铭牌文字 == 某个玩家名/显示名 → 这是真人身体
+local function nameplateMatches(m, players)
+    local now = os.clock()
+    local rec = plateCache[m]
+    if rec and now - rec.t < 3 then return rec.v end
+    local v = false
+    local texts = {}
+    local cnt = 0
+    for _, d in ipairs(m:GetDescendants()) do
+        if d:IsA("TextLabel") then
+            cnt = cnt + 1
+            local t = d.Text
+            if t and t ~= "" then texts[#texts+1] = string.lower(t) end
+            if cnt >= 40 then break end
+        elseif d:IsA("BillboardGui") then
+            cnt = cnt + 1
+            if cnt >= 40 then break end
+        end
+    end
+    if #texts > 0 then
+        for i = 1, #players do
+            local p2 = players[i]
+            local n1, n2 = string.lower(p2.Name), string.lower(p2.DisplayName)
+            for j = 1, #texts do
+                local tx = texts[j]
+                if tx == n1 or tx == n2 then v = true; break end
+                if #tx > 3 and (string.find(tx, n1, 1, true) or string.find(tx, n2, 1, true)) then v = true; break end
+            end
+            if v then break end
+        end
+    end
+    plateCache[m] = { t = now, v = v }
+    return v
+end
+
 local function playerLink(m, owner, byId, hum, players)
     local pl = owner[m] or P:GetPlayerFromCharacter(m)
     if pl then return pl end
@@ -1625,19 +1457,18 @@ local function playerLink(m, owner, byId, hum, players)
         node = node.Parent
     end
     if pl then return pl end
-    -- 网络所有权：真人身体的部件归真人客户端所有；NPC 归服务器（nil）
-    do
-        local tried = 0
-        for _, d in ipairs(m:GetChildren()) do
-            if d:IsA("BasePart") then
-                tried = tried + 1
-                local ok, own = pcall(function() return d:GetNetworkOwner() end)
-                if ok and typeof(own) == "Instance" and own:IsA("Player") then return own end
-                if tried >= 4 then break end
-            end
+    -- 属性 / ObjectValue 上的玩家链接（最硬的证据）
+    local a = m:GetAttribute("Player") or m:GetAttribute("Owner") or m:GetAttribute("player")
+    if typeof(a) == "Instance" and a:IsA("Player") then return a end
+    for _, d in ipairs(m:GetChildren()) do
+        if d:IsA("ObjectValue") then
+            local v = d.Value
+            if typeof(v) == "Instance" and v:IsA("Player") then return v end
         end
     end
-    -- 父链上有以玩家名/显示名命名的容器（workspace.Players.<名字> 这种）
+    local uid = m:GetAttribute("UserId") or m:GetAttribute("PlayerUserId") or m:GetAttribute("uid")
+    if uid and byId[tostring(uid)] then return byId[tostring(uid)] end
+    -- 父链容器名 == 某个玩家的名字/显示名
     do
         local node2, d2 = m.Parent, 0
         while node2 and node2 ~= workspace and d2 < 5 do
@@ -1649,18 +1480,7 @@ local function playerLink(m, owner, byId, hum, players)
             d2 = d2 + 1
         end
     end
-    -- 属性 / ObjectValue 上的玩家链接
-    local a = m:GetAttribute("Player") or m:GetAttribute("Owner") or m:GetAttribute("player")
-    if typeof(a) == "Instance" and a:IsA("Player") then return a end
-    for _, d in ipairs(m:GetChildren()) do
-        if d:IsA("ObjectValue") then
-            local v = d.Value
-            if typeof(v) == "Instance" and v:IsA("Player") then return v end
-        end
-    end
-    local uid = m:GetAttribute("UserId") or m:GetAttribute("PlayerUserId") or m:GetAttribute("uid")
-    if uid and byId[tostring(uid)] then return byId[tostring(uid)] end
-    -- Humanoid 显示名与在线玩家一致
+    -- Humanoid.DisplayName == 玩家名
     if hum then
         local dn = hum.DisplayName
         if dn and dn ~= "" then
@@ -1671,23 +1491,19 @@ local function playerLink(m, owner, byId, hum, players)
             end
         end
     end
-    -- 名字里的 UserId（RobloxBody_1234567 这种）
-    local digits = string.match(m.Name, "%d%d%d%d+")
-    if digits then
-        for len = #digits, 4, -1 do
-            local sub = string.sub(digits, 1, len)
-            if byId[sub] then return byId[sub] end
+    -- 模型名就是玩家名
+    do
+        local mn = m.Name
+        for i = 1, #players do
+            local p2 = players[i]
+            if mn == p2.Name or mn == p2.DisplayName then return p2 end
         end
     end
     return nil
 end
 
 local function refreshNPC()
-    if not CFG["npc".."Master"] then
-        if #NPCs > 0 then NPCs = {} end
-        if #ANON > 0 then ANON = {} end
-        return
-    end
+    local allowNPC = CFG["npcMaster"] or CFG["forceHuman"]
     local now = os.clock()
     if now - lastNPCScan < NPC_REFRESH then return end
     lastNPCScan = now
@@ -1698,31 +1514,47 @@ local function refreshNPC()
 
     local tmp, anonTmp = {}, {}
     local n, an = 0, 0
+    local claimed = {}
+    for _, pl in ipairs(players) do
+        local ch = pl.Character
+        if ch and ch:FindFirstChildOfClass("Humanoid") then claimed[ch] = true end
+        local fb = PLAYER_BODY[pl]
+        if fb then claimed[fb] = true end
+    end
+
     for _, desc in ipairs(workspace:GetDescendants()) do
         if desc:IsA("Model") then
             local hum = desc:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
                 local pl = playerLink(desc, owner, byId, hum, players)
                 if pl then
-                    if not PLAYER_BODY[pl] or not PLAYER_BODY[pl].Parent then
+                    local ch = pl.Character
+                    if not (ch and ch:FindFirstChildOfClass("Humanoid")) then
                         PLAYER_BODY[pl] = desc
                     end
                 else
-                    -- 同位置镜像体（服务端复制的一份身体）也排除
+                    -- 同位置镜像体（服务端复制的一份身体）排除
                     local rig = getRig(desc)
                     local rp = (rig and rig.root) or desc:FindFirstChild("HumanoidRootPart") or desc.PrimaryPart
                     local skipNear = false
                     if rp then
                         for i = 1, #roots do
-                            if (rp.Position - roots[i]).Magnitude < 2.0 then skipNear = true; break end
+                            if (rp.Position - roots[i]).Magnitude < 1.6 then skipNear = true; break end
                         end
                     end
                     if not skipNear then
-                        n = n + 1
-                        if n > NPC_LIMIT then break end
-                        tmp[n] = desc
-                        npcLabel[desc] = tr(desc.Name)
-                        npcBoss[desc] = isBossName(desc.Name)
+                        if nameplateMatches(desc, players) then
+                            an = an + 1
+                            anonTmp[an] = desc
+                            anonLabel[desc] = tr(desc.Name)
+                        elseif allowNPC then
+                            n = n + 1
+                            if n <= NPC_LIMIT then
+                                tmp[n] = desc
+                                npcLabel[desc] = tr(desc.Name)
+                                npcBoss[desc] = isBossName(desc.Name)
+                            end
+                        end
                     end
                 end
             end
@@ -1736,9 +1568,12 @@ local function refreshNPC()
             local m = tmp[i]
             if not dbgSeen[m] then
                 dbgSeen[m] = true
-                print("[未归属/NPC] " .. m:GetFullName() .. "  hum=" .. tostring(m:FindFirstChildOfClass("Humanoid"))
-                    .. "  parent=" .. tostring(m.Parent and m.Parent.Name))
+                print("[人机] " .. m:GetFullName() .. "  parent=" .. tostring(m.Parent and m.Parent.Name))
             end
+        end
+        for i = 1, #anonTmp do
+            local m = anonTmp[i]
+            print("[真人身体] " .. m:GetFullName())
         end
     end
 end
@@ -1799,8 +1634,14 @@ local function buildList()
                 espCount = espCount + 1
                 local it = espList[espCount]
                 if not it then it = {}; espList[espCount] = it end
-                it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, true, npcBoss[m] == true
-                CNT.npc = CNT.npc + 1
+                -- 全部按真人画：把没归属的身体也当真人（绿框）
+                if CFG["forceHuman"] then
+                    it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, false, false
+                    CNT.anon = CNT.anon + 1
+                else
+                    it.ch, it.label, it.isNPC, it.isBoss = m, npcLabel[m] or m.Name, true, npcBoss[m] == true
+                    CNT.npc = CNT.npc + 1
+                end
             end
         end
     end
@@ -1889,9 +1730,16 @@ local function updateUnit(it, camPos)
         local vp = cam.ViewportSize
         local sx, sy = {}, {}
         local allOk = true
+        local k = (CFG["boxScale"] or 100) / 100
+        local mx = (WB.x0 + WB.x1) * 0.5
+        local my = (WB.y0 + WB.y1) * 0.5
+        local mz = (WB.z0 + WB.z1) * 0.5
         for j = 1, 8 do
             local v = BOX_V[j]
-            local w = Vector3.new(v[1] == 1 and WB.x1 or WB.x0, v[2] == 1 and WB.y1 or WB.y0, v[3] == 1 and WB.z1 or WB.z0)
+            local wx = v[1] == 1 and WB.x1 or WB.x0
+            local wy = v[2] == 1 and WB.y1 or WB.y0
+            local wz = v[3] == 1 and WB.z1 or WB.z0
+            local w = Vector3.new(mx + (wx - mx) * k, my + (wy - my) * k, mz + (wz - mz) * k)
             local s = toScreen(w)
             if not s or s.X < -vp.X or s.X > vp.X * 2 or s.Y < -vp.Y or s.Y > vp.Y * 2 then
                 allOk = false; break
@@ -1916,6 +1764,13 @@ local function updateUnit(it, camPos)
                     if recol then f.BackgroundColor3 = color end
                 end
             end
+            for j = 1, 8 do
+                local vf = e.verts[j]
+                if not vf.Visible then vf.Visible = true end
+                vf.Position = UDim2.fromOffset(sx[j], sy[j])
+                vf.Size = UDim2.fromOffset(thickness + 1.5, thickness + 1.5)
+                if recol then vf.BackgroundColor3 = color end
+            end
             if recol then e._ec = color end
         end
     end
@@ -1924,13 +1779,19 @@ local function updateUnit(it, camPos)
             local f = e.edges[k]
             if f.Visible then f.Visible = false end
         end
+        for j = 1, 8 do
+            local vf = e.verts[j]
+            if vf.Visible then vf.Visible = false end
+        end
     end
-    -- 立体框画不出来（贴脸/出屏）时退回平面框
+    -- 立方体画不出来（贴脸/出屏）时退回平面框
     local flatOn = boxOn and not geoOk
     if e._bv ~= flatOn then e.box.Visible = flatOn; e._bv = flatOn end
     if flatOn then
-        e.box.Size = UDim2.fromOffset(width, height)
-        e.box.Position = UDim2.fromOffset(drawX, drawY)
+        local bs = (CFG["boxScale"] or 100) / 100
+        local fw, fh = width * bs, height * bs
+        e.box.Size = UDim2.fromOffset(fw, fh)
+        e.box.Position = UDim2.fromOffset(cx - fw * 0.5, drawY + height * 0.5 - fh * 0.5)
     end
     if e._nv ~= nameOn then e.name.Visible = nameOn; e._nv = nameOn end
     if nameOn then
@@ -1981,149 +1842,6 @@ local function updateUnit(it, camPos)
 end
 
 --==================================================================
--- FOX 圈：屏幕中心画一个圈，圈内离准星最近的人就是锁定目标，拉一条线指过去
---==================================================================
-CFG["foxMaster"] = true
-CFG["foxLine"]   = true
-CFG["aimLine"]   = true
-CFG["foxRadius"] = 150
-CFG["foxColor"]  = Color3.fromRGB(255, 70, 70)
-
-FOX = { target = nil, tname = "", pos = nil }
-local foxRing, foxStroke, foxLineFrame, aimLineFrame
-
-local function foxPrep()
-    if foxRing or not GUI then return end
-    foxRing = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1,
-        Visible = false, ZIndex = 15, BorderSizePixel = 0}, GUI)
-    new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, foxRing)
-    foxStroke = new("UIStroke", {Color = CFG["foxColor"], Thickness = 1.5, Transparency = 0.15}, foxRing)
-    foxLineFrame = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
-        BackgroundColor3 = CFG["foxColor"], Visible = false, ZIndex = 14}, GUI)
-    aimLineFrame = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(90, 220, 255), Visible = false, ZIndex = 14}, GUI)
-end
-
-local function foxRender()
-    foxPrep()
-    if not (CFG["foxMaster"] and GUI and not DEAD and cam) then
-        if foxRing then foxRing.Visible = false end
-        if foxLineFrame then foxLineFrame.Visible = false end
-        if aimLineFrame then aimLineFrame.Visible = false end
-        FOX.target, FOX.pos, FOX.tname = nil, nil, ""
-        return
-    end
-    local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X / 2, vp.Y / 2)
-    local R = CFG["foxRadius"]
-
-    foxRing.Visible = true
-    foxRing.Position = UDim2.fromOffset(center.X, center.Y)
-    foxRing.Size = UDim2.fromOffset(R * 2, R * 2)
-    foxStroke.Color = CFG["foxColor"]
-
-    local best, bestPos, bestName, bestD = nil, nil, "", nil
-    local seen = {}
-    local function tryLock(ch, label)
-        if not (ch and ch.Parent) or seen[ch] then return end
-        seen[ch] = true
-        local rig = getRig(ch)
-        local r = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart")
-            or ch:FindFirstChild("Torso") or ch.PrimaryPart
-        if not r then return end
-        local sp = toScreen(r.Position)
-        if not sp then return end
-        local d = (sp - center).Magnitude
-        if d <= R and (not bestD or d < bestD) then
-            best, bestPos, bestD = ch, sp, d
-            bestName = label or ch.Name
-        end
-    end
-
-    -- 真人：不依赖绘制是否打开，也不依赖有没有 HumanoidRootPart（走 rig.root）
-    for _, pl in ipairs(P:GetPlayers()) do
-        if pl ~= lp then
-            local ch = pl.Character
-            if not (ch and ch:FindFirstChildOfClass("Humanoid")) then
-                local fb = PLAYER_BODY[pl]
-                if fb and fb.Parent then ch = fb end
-            end
-            tryLock(ch, pl.Name)
-        end
-    end
-    -- 已经画出来的（含匿名身体、NPC）
-    for i = 1, espCount do
-        local it = espList[i]
-        if it then tryLock(it.ch, it.label) end
-    end
-    -- NPC：绘制关着也照样能锁
-    for i = 1, #NPCs do
-        local m = NPCs[i]
-        tryLock(m, npcLabel[m] or m.Name)
-    end
-    for i = 1, #ANON do
-        local m = ANON[i]
-        tryLock(m, anonLabel[m] or m.Name)
-    end
-    FOX.target, FOX.pos, FOX.tname = best, bestPos, bestName
-
-    if CFG["foxLine"] and bestPos then
-        local dx, dy = bestPos.X - center.X, bestPos.Y - center.Y
-        local len = math.sqrt(dx * dx + dy * dy)
-        if len > 2 and len < 4000 then
-            foxLineFrame.Visible = true
-            foxLineFrame.Position = UDim2.fromOffset(center.X, center.Y)
-            foxLineFrame.Size = UDim2.fromOffset(len, 1)
-            foxLineFrame.Rotation = math.deg(math.atan2(dy, dx))
-            foxLineFrame.BackgroundColor3 = CFG["foxColor"]
-        else
-            foxLineFrame.Visible = false
-        end
-    elseif foxLineFrame then
-        foxLineFrame.Visible = false
-    end
-
-    -- 瞄准线：枪口（相机右下偏一点）→ 锁定目标头部，随人移动
-    if aimLineFrame then
-        local drew = false
-        if CFG["aimLine"] and FOX.target then
-            local rig = getRig(FOX.target)
-            local hp = rig and rig.head and rig.head.Position
-            if not hp then
-                local h = FOX.target:FindFirstChild("Head")
-                if h then hp = h.Position end
-            end
-            if hp then
-                local p1 = toScreen(cam.CFrame * Vector3.new(0.55, -0.45, -1.2))
-                local p2 = toScreen(hp)
-                if p1 and p2 then
-                    local dx, dy = p2.X - p1.X, p2.Y - p1.Y
-                    local len = math.sqrt(dx * dx + dy * dy)
-                    if len > 2 and len < 4000 then
-                        aimLineFrame.Visible = true
-                        aimLineFrame.Position = UDim2.fromOffset(p1.X, p1.Y)
-                        aimLineFrame.Size = UDim2.fromOffset(len, 1)
-                        aimLineFrame.Rotation = math.deg(math.atan2(dy, dx))
-                        aimLineFrame.BackgroundTransparency = 0.25
-                        drew = true
-                    end
-                end
-            end
-        end
-        if not drew then aimLineFrame.Visible = false end
-    end
-end
-
-local foxAccum = 0
-bind(RS.RenderStepped:Connect(function(dt)
-    if DEAD or not GUI then return end
-    foxAccum = foxAccum + dt
-    if foxAccum < 1 / 30 then return end
-    foxAccum = 0
-    pcall(foxRender)
-end))
-
---==================================================================
 -- 自瞄（搬自 798）：相机 Lerp 吸附 + 自瞄圈 + 悬浮球（自瞄 / 开镜）
 --==================================================================
 local AIM_MAX_DIST = 500
@@ -2138,14 +1856,14 @@ local function aimHeadPos(ch)
     return nil
 end
 
-local function pickAimTarget()
+local function pickAimTarget(strictVis)
     if not cam then return nil end
     local vp = cam.ViewportSize
     local ctr = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
     local cpos = cam.CFrame.Position
     local best, bestD = nil, CFG["fov"]
     local seen = {}
-    local useVis = CFG["aimVisible"]
+    local useVis = strictVis and CFG["aimVisible"]
     local function test(ch, label)
         if not (ch and ch.Parent) or seen[ch] then return end
         seen[ch] = true
@@ -2200,14 +1918,19 @@ local function aimTick(dt)
         if math.abs(cam.FieldOfView - baseFOV) > 0.5 then baseFOV = cam.FieldOfView end
     end
 
-    local wantAim = isAiming or (scopeActive and CFG["scopeAutoAim"])
+    local wantAim = isAiming or (scopeActive and CFG["scopeAutoAim"]) or CFG["aimAlways"]
     local needTarget = (CFG["aimAssist"] and wantAim) or CFG["showFov"]
     aimPickAcc = aimPickAcc + dt
     if aimPickAcc >= 0.04 then
         aimPickAcc = 0
         if needTarget then
-            local okT, t = pcall(pickAimTarget)
-            AIM = okT and t or nil
+            local okT, t = pcall(pickAimTarget, true)
+            if okT then AIM = t else AIM = nil end
+            if not AIM then
+                -- 视线判定太严（自定义部件/穿模）时退一步，不强求视线
+                local okT2, t2 = pcall(pickAimTarget, false)
+                if okT2 then AIM = t2 end
+            end
         else
             AIM = nil
         end
@@ -2295,217 +2018,13 @@ local function aimTick(dt)
     end
 end
 
-bind(RS.RenderStepped:Connect(function(dt)
+-- 绑在相机优先级之后再改相机，否则游戏的相机脚本每帧都会把它盖掉（这就是之前“自瞄没用”的原因）
+pcall(function() RS:UnbindFromRenderStep("dbg_aimstep") end)
+RS:BindToRenderStep("dbg_aimstep", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if DEAD then return end
     pcall(aimTick, dt)
-end))
-
---==================== 改包拐弯：改发射包 + 假视角 ====================
-local U2 = table.unpack
-local PKS = { remote = nil, args = nil }
-
-local function lockHead()
-    local ch = FOX.target
-    if not ch then return nil end
-    local rig = getRig(ch)
-    local hp = rig and rig.head and rig.head.Position
-    if not hp then
-        local h = ch:FindFirstChild("Head")
-        if h then hp = h.Position end
-    end
-    return hp
-end
-
-local function dc(t, d)
-    if type(t) ~= "table" then return t end
-    if (d or 0) >= 4 then return t end
-    local r = {}
-    for k, v in pairs(t) do r[k] = dc(v, (d or 0) + 1) end
-    return r
-end
-
--- turned 约定要靠校准：不同游戏 yaw/pitch 符号不同
-local function dirFromTurned(tv, sy, sp)
-    local yaw = math.rad(tv.X) * sy
-    local pitch = math.rad(tv.Y) * sp
-    local cp = math.cos(pitch)
-    return Vector3.new(-math.sin(yaw) * cp, math.sin(pitch), -math.cos(yaw) * cp)
-end
-
-local CAL = { sy = 1, sp = 1 }
-
-local function calibrate(turned)
-    local camera = workspace.CurrentCamera
-    if not camera then return end
-    local look = camera.CFrame.LookVector
-    local best, bs, bp = -2, 1, 1
-    for _, sy in ipairs({1, -1}) do
-        for _, sp in ipairs({1, -1}) do
-            local d = dirFromTurned(turned, sy, sp)
-            local dot = d:Dot(look)
-            if dot > best then best, bs, bp = dot, sy, sp end
-        end
-    end
-    if best > -0.3 then
-        CAL.sy, CAL.sp = bs, bp
-    end
-end
-
-local function turnedFromDir(dir)
-    local pitch = math.asin(math.clamp(dir.Y, -1, 1))
-    local yaw = math.atan2(-dir.X, -dir.Z)
-    return Vector3.new(math.deg(yaw) / CAL.sy, math.deg(pitch) / CAL.sp, 0)
-end
-
-local function quatFromCF(cf)
-    local _, _, _, m00, m01, m02, m10, m11, m12, m20, m21, m22 = cf:GetComponents()
-    local tr = m00 + m11 + m22
-    local w, x, y, z
-    if tr > 0 then
-        local s2 = math.sqrt(tr + 1) * 2
-        w = 0.25 * s2
-        x = (m21 - m12) / s2
-        y = (m02 - m20) / s2
-        z = (m10 - m01) / s2
-    elseif m00 > m11 and m00 > m22 then
-        local s2 = math.sqrt(1 + m00 - m11 - m22) * 2
-        w = (m21 - m12) / s2
-        x = 0.25 * s2
-        y = (m01 + m10) / s2
-        z = (m02 + m20) / s2
-    elseif m11 > m22 then
-        local s2 = math.sqrt(1 + m11 - m00 - m22) * 2
-        w = (m02 - m20) / s2
-        x = (m01 + m10) / s2
-        y = 0.25 * s2
-        z = (m12 + m21) / s2
-    else
-        local s2 = math.sqrt(1 + m22 - m00 - m11) * 2
-        w = (m10 - m01) / s2
-        x = (m02 + m20) / s2
-        y = (m12 + m21) / s2
-        z = 0.25 * s2
-    end
-    return w, x, y, z
-end
-
--- 发一个假视角状态包
-local function sendFakeState(hp)
-    if not (PKS.remote and PKS.args) then return false end
-    local a = PKS.args
-    local ti, tbl
-    for i = 1, a.n do
-        local v = a[i]
-        if type(v) == "table" and v.turned and v.eyePos then tbl, ti = v, i; break end
-    end
-    if not tbl then return false end
-    local eye = tbl.eyePos
-    local dir = (hp - eye)
-    if dir.Magnitude < 2 then return false end
-    dir = dir.Unit
-    local nt = dc(tbl)
-    nt.turned = turnedFromDir(dir)
-    local w, x, y, z = quatFromCF(CFrame.lookAt(eye, hp))
-    if type(nt.eyeRot) == "table" then
-        nt.eyeRot = { x = x, y = y, z = z, w = w }
-    end
-    local wargs = {}
-    for i = 1, a.n do wargs[i] = a[i] end
-    wargs[ti] = nt
-    BND.st = BND.st + 1
-    pcall(function() PKS.remote:FireServer(U2(wargs, 1, a.n)) end)
-    return true
-end
-
-BEND.pending = nil
-
-BEND.on = function(self, old, ...)
-    local args = table.pack(...)
-    local fireTbl, stateTbl
-    for i = 1, args.n do
-        local v = args[i]
-        if type(v) == "table" then
-            if v.projectiles then fireTbl = v
-            elseif v.turned and v.eyePos then stateTbl = v end
-        end
-    end
-
-    -- 状态包：存一份当模板，并顺手校准 turned 约定
-    if stateTbl then
-        PKS.remote, PKS.args = self, args
-        if not BND.cal then
-            BND.cal = true
-            pcall(calibrate, stateTbl.turned)
-        end
-        -- 只在开枪窗口内改视角，平时不动
-        if BND.window and os.clock() < BND.window and BND.target then
-            local hp = BND.target
-            local a = args
-            local nt = dc(stateTbl)
-            local dir = (hp - stateTbl.eyePos)
-            if dir.Magnitude > 2 then
-                dir = dir.Unit
-                nt.turned = turnedFromDir(dir)
-                local qw, qx, qy, qz = quatFromCF(CFrame.lookAt(stateTbl.eyePos, hp))
-                if type(nt.eyeRot) == "table" then
-                    nt.eyeRot = { x = qx, y = qy, z = qz, w = qw }
-                end
-                local wargs = {}
-                local ti
-                for i = 1, a.n do
-                    wargs[i] = a[i]
-                    if a[i] == stateTbl then ti = i end
-                end
-                if ti then
-                    wargs[ti] = nt
-                    BND.st = BND.st + 1
-                    local r = old(self, U2(wargs, 1, a.n))
-                    return true, r
-                end
-            end
-        end
-        return false
-    end
-
-    -- 发射包
-    if fireTbl then
-        local hp = lockHead()
-        if not hp then return false end
-        local nt = dc(fireTbl)
-        local pl = nt.projectiles
-        local p0
-        if pl then for _, v in pairs(pl) do p0 = v; break end end
-        if not (p0 and p0.startPos and p0.startVel) then return false end
-        local dv = hp - p0.startPos
-        if dv.Magnitude < 3 then return false end
-        local dir = dv.Unit
-        local spd = p0.startVel.Magnitude
-        p0.startVel = dir * spd
-
-        local wargs, ti = {}, nil
-        for i = 1, args.n do
-            wargs[i] = args[i]
-            if args[i] == fireTbl then ti = i end
-        end
-        if not ti then return false end
-        wargs[ti] = nt
-        for i = args.n, 1, -1 do
-            if typeof(args[i]) == "Vector3" then wargs[i] = dir; break end
-        end
-
-        BND.target = hp
-        BND.window = os.clock() + 0.4
-        sendFakeState(hp)             -- 先把假视角塞上去
-        BND.bend = BND.bend + 1
-
-        -- 隔一帧再把改好的发射包发出去，保证服务端先收到假视角
-        task.delay(0.08, function()
-            pcall(function() old(self, U2(wargs, 1, args.n)) end)
-        end)
-        return true
-    end
-    return false
-end
+end)
+bind({Disconnect = function() pcall(function() RS:UnbindFromRenderStep("dbg_aimstep") end) end})
 
 bind(RS.RenderStepped:Connect(function(dt)
     if DEAD or not GUI then return end
@@ -2554,7 +2073,7 @@ bind(RS.RenderStepped:Connect(function(dt)
     DRW.n = dn
     DRW.o = occN
     if DIAG then
-        local txt = "扫描 "..espCount.." · 绘制 "..dn.." · 遮挡 "..occN.." · 真"..CNT.player.." 机"..CNT.npc
+        local txt = "绘制 "..dn.." · 真人"..(CNT.player + CNT.anon).." · 人机"..CNT.npc
         if DIAG.Text ~= txt then DIAG.Text = txt end
     end
     for _, e in pairs(ESP) do
