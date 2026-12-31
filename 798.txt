@@ -74,7 +74,7 @@ CFG["offY"]              = 0
 CFG["useDrawing"]        = false   -- false=全部用 GUI 帧画（和方框同一套坐标，永不偏移）
 -- -------- 自瞄（搬自 798） --------
 CFG["aimAssist"]    = true
-CFG["fov"]          = 240
+CFG["fov"]          = 85
 CFG["showFov"]      = true
 CFG["aimVisible"]   = true
 CFG["npcAim"]       = true
@@ -88,9 +88,9 @@ CFG["recoil"]       = 0
 CFG["scopeFov"]     = 45
 CFG["ballSize"]     = 38
 CFG["aimAlways"]    = false
-CFG["camHook"]     = true
+CFG["camHook"]     = false
 CFG["boxScale"]     = 100
-CFG["boxStyleToggle"] = true
+CFG["boxStyle"] = 0
 OFF_X, OFF_Y = CFG["offX"], CFG["offY"]
 
 local ACCENT = Color3.fromRGB(100, 160, 255)
@@ -577,6 +577,15 @@ local function makeSlider(page, y, label, minV, maxV, initV, col, onChange)
         valLbl.Text = tostring(v)
         if onChange then onChange(v) end
     end
+    function rec.setValue(v)
+        v = math.clamp(v, minV, maxV)
+        local a = (v - minV) / (maxV - minV)
+        fill.Size = UDim2.new(a, 0, 1, 0)
+        knob.Position = UDim2.new(a, 0, 0.5, 0)
+        local iv = math.floor(v + 0.5)
+        valLbl.Text = tostring(iv)
+        if onChange then onChange(iv) end
+    end
     sliders[#sliders+1] = rec
     return rec
 end
@@ -769,14 +778,31 @@ local function buildUI()
     }) do
         makeSwitch(pages.draw, dy, pair[1], pair[2]); dy = dy+28
     end
-    makeSwitch(pages.draw, dy, "方框：四角/立方", "boxStyleToggle"); dy = dy+28
     makeSlider(pages.draw, dy, "方框缩放%", 60, 200, CFG["boxScale"], ACCENT, function(v) CFG["boxScale"] = v end)
     dy = dy + 40
 
     -- ---------------- 自瞄页 ----------------
     local ay = 0
-    makeSlider(pages.aim, ay, "自瞄圈半径", FOV_MIN, FOV_MAX, CFG["fov"], ACCENT, function(v) CFG["fov"] = v; applyFov() end)
+    local fovSlider = makeSlider(pages.aim, ay, "自瞄圈半径", FOV_MIN, FOV_MAX, CFG["fov"], ACCENT, function(v) CFG["fov"] = v; applyFov() end)
     ay = ay + 40
+    -- 一键调节自瞄圈大小（适配人物远近/大小）
+    do
+        local row = new("Frame", { Size = UDim2.new(1,0,0,30), Position = UDim2.fromOffset(0, ay),
+            BackgroundColor3 = ELEM_BG, ZIndex = 11 }, pages.aim)
+        corner(row, 6)
+        local function mkBtn(txt, half, fn)
+            local b = new("TextButton", { Size = UDim2.new(0.5,-6,0,24),
+                Position = half == 1 and UDim2.fromOffset(4,3) or UDim2.new(0.5,2,0,3),
+                BackgroundColor3 = Color3.fromRGB(52, 58, 78), Text = txt, Font = Enum.Font.GothamBold,
+                TextSize = 11, TextColor3 = TEXT_COLOR, AutoButtonColor = true, ZIndex = 12 }, row)
+            corner(b, 5)
+            b.Activated:Connect(fn)
+            return b
+        end
+        mkBtn("圈缩小 -15", 1, function() fovSlider.setValue(CFG["fov"] - 15) end)
+        mkBtn("圈放大 +15", 2, function() fovSlider.setValue(CFG["fov"] + 15) end)
+        ay = ay + 34
+    end
     for _, pair in ipairs({
         {"自瞄总开关", "aimAssist"},
         {"常开自瞄", "aimAlways"},
@@ -1084,9 +1110,9 @@ end
 local function createBoneRenderer()
     local rec
     if BoneDrawing then
-        rec = { mode = "drawing", lines = {}, out = {}, dots = {}, thickness = 2 }
+        rec = { mode = "drawing", lines = {}, out = {}, dots = {}, thickness = 1.4 }
     else
-        rec = { mode = "frame", frames = {}, out = {}, dots = {}, thickness = 2 }
+        rec = { mode = "frame", frames = {}, out = {}, dots = {}, thickness = 1.4 }
     end
     BONE_LIST[#BONE_LIST + 1] = rec
     return rec
@@ -1292,6 +1318,85 @@ local function drawSkeleton(r, rig, color)
             ring.Visible = false
         end
     end
+end
+
+-- 干净火柴人骨架：只用屏幕包围盒按人体比例连线，7 条直线，左右对称永不交叉
+local function drawStick(r, x0, y0, x1, y1, color)
+    if not r then return end
+    local w, h = x1 - x0, y1 - y0
+    if w < 4 or h < 6 then
+        for i = 1, #r.frames do
+            local f = r.frames[i]
+            if f and f.Visible then f.Visible = false end
+            local o = r.out[i]
+            if o and o.Visible then o.Visible = false end
+        end
+        return
+    end
+    local cx = x0 + w * 0.5
+    local P = {
+        head  = { cx,                 y0 + h * 0.10 },
+        neck  = { cx,                 y0 + h * 0.19 },
+        chest = { cx,                 y0 + h * 0.33 },
+        hip   = { cx,                 y0 + h * 0.56 },
+        lh    = { x0 + w * 0.06,      y0 + h * 0.52 },
+        rh    = { x1 - w * 0.06,      y0 + h * 0.52 },
+        lf    = { x0 + w * 0.22,      y1 - h * 0.01 },
+        rf    = { x1 - w * 0.22,      y1 - h * 0.01 },
+    }
+    local segs = {
+        { P.head, P.neck }, { P.neck, P.chest }, { P.chest, P.hip },
+        { P.chest, P.lh }, { P.chest, P.rh },
+        { P.hip, P.lf }, { P.hip, P.rf },
+    }
+    local th = r.thickness or 1.4
+    for i = 1, #segs do
+        local a, b = segs[i][1], segs[i][2]
+        local dx, dy = b[1] - a[1], b[2] - a[2]
+        local len = math.sqrt(dx * dx + dy * dy)
+        local o, ol = boneSlot(r, i), boneOutSlot(r, i)
+        if len < 2 then
+            if o.Visible then o.Visible = false end
+            if ol.Visible then ol.Visible = false end
+        else
+            local rot = math.deg(math.atan2(dy, dx))
+            ol.Position = UDim2.fromOffset(a[1], a[2])
+            ol.Size = UDim2.fromOffset(len, th + 1.6)
+            ol.Rotation = rot
+            ol.Visible = true
+            o.Position = UDim2.fromOffset(a[1], a[2])
+            o.Size = UDim2.fromOffset(len, th)
+            o.Rotation = rot
+            o.BackgroundColor3 = color
+            o.Visible = true
+        end
+    end
+    for i = #segs + 1, #r.frames do
+        local f = r.frames[i]
+        if f and f.Visible then f.Visible = false end
+        local o = r.out[i]
+        if o and o.Visible then o.Visible = false end
+    end
+    if r.dots then
+        for i = 1, #r.dots do
+            local d = r.dots[i]
+            if d.Visible then d.Visible = false end
+        end
+    end
+    -- 头部小圆环
+    local ring = r.ring
+    if not ring then
+        ring = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1,
+            Visible = false, ZIndex = 6 }, GUI)
+        new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ring)
+        r.ringStroke = new("UIStroke", { Thickness = 1.2, Transparency = 0.1 }, ring)
+        r.ring = ring
+    end
+    local d2 = math.clamp(h * 0.14, 8, 70)
+    ring.Visible = true
+    ring.Position = UDim2.fromOffset(P.head[1], P.head[2])
+    ring.Size = UDim2.fromOffset(d2, d2)
+    r.ringStroke.Color = color
 end
 
 local function hideSkeleton(r)
@@ -1513,7 +1618,13 @@ local function plateText(m)
     local rec = plateCache[m]
     if rec and now - rec.t < 2.5 then return rec.v end
     local v = nil
+    local hum = m:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local dn = hum.DisplayName
+        if dn and dn ~= "" and dn ~= m.Name then v = dn end
+    end
     local cnt = 0
+    if not v then
     for _, d in ipairs(m:GetDescendants()) do
         cnt = cnt + 1
         if cnt > 80 then break end
@@ -1524,6 +1635,7 @@ local function plateText(m)
             local tl = d:FindFirstChildWhichIsA("TextLabel", true)
             if tl and tl.Text and tl.Text ~= "" then v = tl.Text; break end
         end
+    end
     end
     plateCache[m] = { t = now, v = v }
     if v then plateLabel[m] = v end
@@ -1600,6 +1712,28 @@ local function playerLink(m, owner, byId, hum, players)
     return nil
 end
 
+-- 玩家身体归属表：游戏把身体改成 RobloxBody_xxx 嵌套在玩家角色下面，这里把后代模型也认回来
+local function bodyOwnerMap(players)
+    local map = {}
+    for i = 1, #players do
+        local pl = players[i]
+        local ch = pl.Character
+        if ch then
+            map[ch] = pl
+            local okd, ds = pcall(function() return ch:GetDescendants() end)
+            if okd and ds then
+                for j = 1, #ds do
+                    local d = ds[j]
+                    if d:IsA("Model") and d:FindFirstChildOfClass("Humanoid") then
+                        map[d] = pl
+                    end
+                end
+            end
+        end
+    end
+    return map
+end
+
 local function refreshNPC()
     local allowNPC = CFG["npcMaster"]
     local now = os.clock()
@@ -1609,6 +1743,7 @@ local function refreshNPC()
     local players = P:GetPlayers()
     local owner, roots = playerOwnerMap()
     local byId = playerById()
+    local bodyMap = bodyOwnerMap(players)
 
     local tmp, anonTmp = {}, {}
     local n, an = 0, 0
@@ -1624,7 +1759,7 @@ local function refreshNPC()
         if desc:IsA("Model") then
             local hum = desc:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health > 0 and desc:FindFirstChild("Head") then
-                local pl = playerLink(desc, owner, byId, hum, players)
+                local pl = bodyMap[desc] or playerLink(desc, owner, byId, hum, players)
                 if not pl then
                     local mp = nameplateMatches(desc, players)
                     if mp then pl = mp end
@@ -1815,7 +1950,7 @@ local function updateUnit(it, camPos)
     if e._c ~= color then e.st.Color = color; e._c = color end
     if e._th ~= thickness then e.st.Thickness = thickness; e._th = thickness end
     -- 方框：两种样式
-    local style = CFG["boxStyleToggle"] and 1 or 0
+    local style = 0   -- 固定立方体
     local bs = (CFG["boxScale"] or 100) / 100
     local fx0 = cx - width * bs * 0.5
     local fx1 = cx + width * bs * 0.5
@@ -1871,7 +2006,7 @@ local function updateUnit(it, camPos)
             local wz = v[3] == 1 and WB.z1 or WB.z0
             local w = Vector3.new(mx + (wx - mx) * kk, my + (wy - my) * kk, mz + (wz - mz) * kk)
             local sp = toScreen(w)
-            if not sp or sp.X < -vp.X or sp.X > vp.X * 2 or sp.Y < -vp.Y or sp.Y > vp.Y * 2 then
+            if not sp or sp.X < -vp.X * 2 or sp.X > vp.X * 3 or sp.Y < -vp.Y * 2 or sp.Y > vp.Y * 3 then
                 allOk = false; break
             end
             sx[j], sy[j] = sp.X, sp.Y
@@ -1958,8 +2093,8 @@ local function updateUnit(it, camPos)
         e._hp = nil
     end
     if skelOn then
-        if rig and rig.bones and #rig.bones > 0 then
-            drawSkeleton(e.bones, rig, skelColor)
+        if rig then
+            drawStick(e.bones, minX, minY, maxX, maxY, skelColor)
             e._skeld = true
         elseif e._skeld then
             hideSkeleton(e.bones); e._skeld = false
@@ -1980,6 +2115,8 @@ local function aimHeadPos(ch)
     local h = ch:FindFirstChild("Head")
     if h and h:IsA("BasePart") then return h.Position end
     local r = (rig and rig.root) or ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Torso") or ch.PrimaryPart
+    local head = rig and rig.head
+    if head and head.Parent then return head.Position end
     if r and r:IsA("BasePart") then return r.Position + Vector3.new(0, 1.2, 0) end
     return nil
 end
@@ -2249,7 +2386,10 @@ bind(RS.RenderStepped:Connect(function(dt)
     DRW.n = dn
     DRW.o = occN
     if DIAG then
-        local txt = "绘制 "..dn.." · 真人"..(CNT.player + CNT.anon).." · 人机"..CNT.npc
+        local np = 0
+        local okP, pls = pcall(function() return P:GetPlayers() end)
+        if okP and pls then np = #pls end
+        local txt = "绘制 "..dn.." · 真人"..(CNT.player + CNT.anon).." · 人机"..CNT.npc.." · 玩家"..np
         if DIAG.Text ~= txt then DIAG.Text = txt end
     end
     for _, e in pairs(ESP) do
